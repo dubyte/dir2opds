@@ -92,6 +92,26 @@ func TestExtractMetadata(t *testing.T) {
 		assert.Equal(t, "Unknown Author", author)
 	})
 
+	t.Run("Extract EPUB with several titles and authors", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "omens.epub")
+		out, err := os.Create(path)
+		require.NoError(t, err)
+		zw := zip.NewWriter(out)
+		w, err := zw.Create("OEBPS/content.opf")
+		require.NoError(t, err)
+		_, err = w.Write([]byte(`<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>Good Omens</dc:title><dc:title>The Nice and Accurate Prophecies of Agnes Nutter</dc:title>
+<dc:creator>Terry Pratchett</dc:creator><dc:creator>Neil Gaiman</dc:creator>
+</metadata></package>`))
+		require.NoError(t, err)
+		require.NoError(t, zw.Close())
+		require.NoError(t, out.Close())
+
+		title, author, _, _, _, _, _ := extractEpubMetadata(path)
+		assert.Equal(t, "Good Omens", title)
+		assert.Equal(t, "Terry Pratchett, Neil Gaiman", author)
+	})
+
 	t.Run("Extract FB2", func(t *testing.T) {
 		path := filepath.Join("testdata", "mybook", "mybook.fb2")
 		title, author, coverPath, description, series, seriesIndex, subjects := extractFb2Metadata(path)
