@@ -489,6 +489,18 @@ type opfCreator struct {
 	Role string `xml:"role,attr"`
 }
 
+// opfMetadata holds the <metadata> fields decoded from an EPUB OPF package document.
+type opfMetadata struct {
+	Title       []string     `xml:"title"`
+	Creator     []opfCreator `xml:"creator"`
+	Description string       `xml:"description"`
+	Subject     []string     `xml:"subject"`
+	Meta        []struct {
+		Name    string `xml:"name,attr"`
+		Content string `xml:"content,attr"`
+	} `xml:"meta"`
+}
+
 func extractEpubMetadata(path string) (string, string, string, string, string, string, []string) {
 	r, err := zip.OpenReader(path)
 	if err != nil {
@@ -520,16 +532,7 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 	}
 
 	var opf struct {
-		Metadata struct {
-			Title       []string     `xml:"title"`
-			Creator     []opfCreator `xml:"creator"`
-			Description string       `xml:"description"`
-			Subject     []string     `xml:"subject"`
-			Meta        []struct {
-				Name    string `xml:"name,attr"`
-				Content string `xml:"content,attr"`
-			} `xml:"meta"`
-		} `xml:"metadata"`
+		Metadata opfMetadata `xml:"metadata"`
 		Manifest struct {
 			Items []struct {
 				ID        string `xml:"id,attr"`
@@ -549,16 +552,7 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 		decoder = xml.NewDecoder(bytes.NewReader(opfContent))
 		decoder.DefaultSpace = "http://purl.org/dc/elements/1.1/"
 		var opf2 struct {
-			Metadata struct {
-				Title       []string     `xml:"title"`
-				Creator     []opfCreator `xml:"creator"`
-				Description string       `xml:"description"`
-				Subject     []string     `xml:"subject"`
-				Meta        []struct {
-					Name    string `xml:"name,attr"`
-					Content string `xml:"content,attr"`
-				} `xml:"meta"`
-			} `xml:"metadata"`
+			Metadata opfMetadata `xml:"metadata"`
 		}
 		_ = decoder.Decode(&opf2)
 		if len(opf2.Metadata.Title) > 0 {
@@ -601,7 +595,16 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 		}
 	}
 
-	return title, epubAuthors(opf.Metadata.Creator), coverPath, opf.Metadata.Description, series, seriesIndex, opf.Metadata.Subject
+	var subjects []string
+	for _, subj := range opf.Metadata.Subject {
+		if subj = cleanXMLText(subj); subj != "" {
+			subjects = append(subjects, subj)
+		}
+	}
+
+	description := strings.TrimSpace(opf.Metadata.Description)
+
+	return title, epubAuthors(opf.Metadata.Creator), coverPath, description, series, seriesIndex, subjects
 }
 
 // cleanXMLText collapses the whitespace pretty-printed OPF files leave around
@@ -621,7 +624,8 @@ func epubAuthors(creators []opfCreator) string {
 			continue
 		}
 		names = append(names, name)
-		if c.Role == "" || c.Role == "aut" {
+		role := strings.ToLower(strings.TrimSpace(c.Role))
+		if role == "" || role == "aut" {
 			authors = append(authors, name)
 		}
 	}
