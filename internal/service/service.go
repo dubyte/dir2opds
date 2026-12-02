@@ -514,8 +514,8 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 
 	var opf struct {
 		Metadata struct {
-			Title       string   `xml:"title"`
-			Creator     string   `xml:"creator"`
+			Title       []string `xml:"title"`
+			Creator     []string `xml:"creator"`
 			Description string   `xml:"description"`
 			Subject     []string `xml:"subject"`
 			Meta        []struct {
@@ -538,13 +538,13 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 	}
 
 	// If standard unmarshal fails to get values due to namespaces
-	if opf.Metadata.Title == "" || opf.Metadata.Creator == "" || opf.Metadata.Description == "" {
+	if len(opf.Metadata.Title) == 0 || len(opf.Metadata.Creator) == 0 || opf.Metadata.Description == "" {
 		decoder = xml.NewDecoder(bytes.NewReader(opfContent))
 		decoder.DefaultSpace = "http://purl.org/dc/elements/1.1/"
 		var opf2 struct {
 			Metadata struct {
-				Title       string   `xml:"title"`
-				Creator     string   `xml:"creator"`
+				Title       []string `xml:"title"`
+				Creator     []string `xml:"creator"`
 				Description string   `xml:"description"`
 				Subject     []string `xml:"subject"`
 				Meta        []struct {
@@ -554,10 +554,10 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 			} `xml:"metadata"`
 		}
 		_ = decoder.Decode(&opf2)
-		if opf2.Metadata.Title != "" {
+		if len(opf2.Metadata.Title) > 0 {
 			opf.Metadata.Title = opf2.Metadata.Title
 		}
-		if opf2.Metadata.Creator != "" {
+		if len(opf2.Metadata.Creator) > 0 {
 			opf.Metadata.Creator = opf2.Metadata.Creator
 		}
 		if opf2.Metadata.Description != "" {
@@ -584,7 +584,13 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 	// Find cover image in manifest
 	coverPath := findEpubCover(r, opf.Manifest.Items, opfPath)
 
-	return opf.Metadata.Title, opf.Metadata.Creator, coverPath, opf.Metadata.Description, series, seriesIndex, opf.Metadata.Subject
+	// The first dc:title is the main title; later ones are subtitles or other forms
+	var title string
+	if len(opf.Metadata.Title) > 0 {
+		title = opf.Metadata.Title[0]
+	}
+
+	return title, strings.Join(opf.Metadata.Creator, ", "), coverPath, opf.Metadata.Description, series, seriesIndex, opf.Metadata.Subject
 }
 
 func findEpubCover(r *zip.ReadCloser, items []struct {
