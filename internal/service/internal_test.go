@@ -83,6 +83,23 @@ func TestSortEntries(t *testing.T) {
 	assert.Equal(t, "A", entries[0].Name) // Most recent
 }
 
+// writeEpubWithOPF builds a minimal EPUB around the given package document,
+// which is all extractEpubMetadata reads.
+func writeEpubWithOPF(t *testing.T, opf string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "book.epub")
+	out, err := os.Create(path)
+	require.NoError(t, err)
+	zw := zip.NewWriter(out)
+	w, err := zw.Create("OEBPS/content.opf")
+	require.NoError(t, err)
+	_, err = w.Write([]byte(opf))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	require.NoError(t, out.Close())
+	return path
+}
+
 func TestExtractMetadata(t *testing.T) {
 	t.Run("Extract EPUB", func(t *testing.T) {
 		path := filepath.Join("testdata", "mybook", "mybook.epub")
@@ -93,23 +110,60 @@ func TestExtractMetadata(t *testing.T) {
 	})
 
 	t.Run("Extract EPUB with several titles and authors", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "omens.epub")
-		out, err := os.Create(path)
-		require.NoError(t, err)
-		zw := zip.NewWriter(out)
-		w, err := zw.Create("OEBPS/content.opf")
-		require.NoError(t, err)
-		_, err = w.Write([]byte(`<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+		path := writeEpubWithOPF(t, `<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:title>Good Omens</dc:title><dc:title>The Nice and Accurate Prophecies of Agnes Nutter</dc:title>
 <dc:creator>Terry Pratchett</dc:creator><dc:creator>Neil Gaiman</dc:creator>
-</metadata></package>`))
-		require.NoError(t, err)
-		require.NoError(t, zw.Close())
-		require.NoError(t, out.Close())
+</metadata></package>`)
 
 		title, author, _, _, _, _, _ := extractEpubMetadata(path)
 		assert.Equal(t, "Good Omens", title)
 		assert.Equal(t, "Terry Pratchett, Neil Gaiman", author)
+	})
+
+	t.Run("Extract EPUB with pretty-printed metadata", func(t *testing.T) {
+		// Pretty-printed OPFs put the value on its own line; the surrounding
+		// whitespace must not reach the author line, and a blank first title
+		// must not hide the real one.
+		path := writeEpubWithOPF(t, `<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title></dc:title>
+<dc:title>
+  Good Omens
+</dc:title>
+<dc:creator>
+  Terry Pratchett
+</dc:creator>
+<dc:creator>
+  Neil Gaiman
+</dc:creator>
+</metadata></package>`)
+
+		title, author, _, _, _, _, _ := extractEpubMetadata(path)
+		assert.Equal(t, "Good Omens", title)
+		assert.Equal(t, "Terry Pratchett, Neil Gaiman", author)
+	})
+
+	t.Run("Extract EPUB keeps only the authors among roled creators", func(t *testing.T) {
+		path := writeEpubWithOPF(t, `<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>Anthology</dc:title>
+<dc:creator opf:role="edt">An Editor</dc:creator>
+<dc:creator opf:role="aut">Real Author</dc:creator>
+<dc:creator opf:role="trl">A Translator</dc:creator>
+</metadata></package>`)
+
+		_, author, _, _, _, _, _ := extractEpubMetadata(path)
+		assert.Equal(t, "Real Author", author)
+	})
+
+	t.Run("Extract EPUB with no author role keeps every creator", func(t *testing.T) {
+		// Better a slightly wrong author line than none at all.
+		path := writeEpubWithOPF(t, `<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>Anthology</dc:title>
+<dc:creator opf:role="edt">An Editor</dc:creator>
+<dc:creator opf:role="trl">A Translator</dc:creator>
+</metadata></package>`)
+
+		_, author, _, _, _, _, _ := extractEpubMetadata(path)
+		assert.Equal(t, "An Editor, A Translator", author)
 	})
 
 	t.Run("Extract FB2", func(t *testing.T) {

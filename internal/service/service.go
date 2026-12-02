@@ -482,6 +482,13 @@ func extractFb2Metadata(path string) (string, string, string, string, string, st
 	return strings.TrimSpace(fb2.Description.TitleInfo.BookTitle), strings.Join(authors, ", "), "", strings.Join(paragraphs, " "), "", "", fb2.Description.TitleInfo.Genre
 }
 
+// opfCreator is one <dc:creator> element; Role is the optional opf:role
+// attribute, "aut" for the actual authors of most EPUBs.
+type opfCreator struct {
+	Name string `xml:",chardata"`
+	Role string `xml:"role,attr"`
+}
+
 func extractEpubMetadata(path string) (string, string, string, string, string, string, []string) {
 	r, err := zip.OpenReader(path)
 	if err != nil {
@@ -514,10 +521,10 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 
 	var opf struct {
 		Metadata struct {
-			Title       []string `xml:"title"`
-			Creator     []string `xml:"creator"`
-			Description string   `xml:"description"`
-			Subject     []string `xml:"subject"`
+			Title       []string     `xml:"title"`
+			Creator     []opfCreator `xml:"creator"`
+			Description string       `xml:"description"`
+			Subject     []string     `xml:"subject"`
 			Meta        []struct {
 				Name    string `xml:"name,attr"`
 				Content string `xml:"content,attr"`
@@ -543,10 +550,10 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 		decoder.DefaultSpace = "http://purl.org/dc/elements/1.1/"
 		var opf2 struct {
 			Metadata struct {
-				Title       []string `xml:"title"`
-				Creator     []string `xml:"creator"`
-				Description string   `xml:"description"`
-				Subject     []string `xml:"subject"`
+				Title       []string     `xml:"title"`
+				Creator     []opfCreator `xml:"creator"`
+				Description string       `xml:"description"`
+				Subject     []string     `xml:"subject"`
 				Meta        []struct {
 					Name    string `xml:"name,attr"`
 					Content string `xml:"content,attr"`
@@ -585,12 +592,45 @@ func extractEpubMetadata(path string) (string, string, string, string, string, s
 	coverPath := findEpubCover(r, opf.Manifest.Items, opfPath)
 
 	// The first dc:title is the main title; later ones are subtitles or other forms
+	// (or empty leftovers), so the first non-blank value wins.
 	var title string
-	if len(opf.Metadata.Title) > 0 {
-		title = opf.Metadata.Title[0]
+	for _, t := range opf.Metadata.Title {
+		if t = cleanXMLText(t); t != "" {
+			title = t
+			break
+		}
 	}
 
-	return title, strings.Join(opf.Metadata.Creator, ", "), coverPath, opf.Metadata.Description, series, seriesIndex, opf.Metadata.Subject
+	return title, epubAuthors(opf.Metadata.Creator), coverPath, opf.Metadata.Description, series, seriesIndex, opf.Metadata.Subject
+}
+
+// cleanXMLText collapses the whitespace pretty-printed OPF files leave around
+// element values, which would otherwise reach the feed and the HTML view.
+func cleanXMLText(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// epubAuthors renders <dc:creator> values as one author line. When creators carry
+// an opf:role, only the authors are kept so an editor or translator of an annotated
+// edition is not listed as a co-author.
+// shortcut: only the opf:role attribute is read, EPUB3 <meta refines> roles are ignored.
+func epubAuthors(creators []opfCreator) string {
+	names := make([]string, 0, len(creators))
+	authors := make([]string, 0, len(creators))
+	for _, c := range creators {
+		name := cleanXMLText(c.Name)
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+		if c.Role == "" || c.Role == "aut" {
+			authors = append(authors, name)
+		}
+	}
+	// An edited anthology may tag every creator with another role; keep the names
+	// rather than publishing a book with no author at all.
+	if len(authors) == 0 {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(authors, ", ")
 }
 
 func findEpubCover(r *zip.ReadCloser, items []struct {
