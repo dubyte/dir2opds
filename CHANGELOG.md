@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.4] - 2026-12-02
+
+### Fixed
+
+- **EPUB co-authors and subtitles (#83)** — the OPF `<dc:title>` and `<dc:creator>` elements were decoded into plain strings, so `encoding/xml` kept only the last one: a book with two authors (e.g. `Good Omens` by Terry Pratchett and Neil Gaiman) listed only Neil Gaiman, and a book with a subtitle was listed by the subtitle instead of its main title. Titles and creators are now read as lists: the first non-blank `<dc:title>` is the title, and every `<dc:creator>` is kept, joined with `, `.
+- **EPUB metadata whitespace and non-author creators (#84)** — pretty-printed OPF files leaked the indentation around their values into the feed and the HTML view, and creators tagged with a non-`aut` `opf:role` (editors, translators of an annotated edition) were listed as co-authors. Title, author, and subject values are now whitespace-trimmed, blank subjects are dropped, and creators are filtered by `opf:role` so only the actual authors are listed. When every creator carries another role, all names are kept rather than publishing a book with no author at all.
+
 ## [1.12.3] - 2026-11-28
 
 ### Fixed
