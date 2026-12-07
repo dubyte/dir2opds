@@ -692,11 +692,22 @@ func findEpubCover(r *zip.ReadCloser, items []struct {
 	return ""
 }
 
-func extractPdfMetadata(path string) (string, string, string, []string) {
+func extractPdfMetadata(path string) (title, author, description string, subjects []string) {
 	// Known unfixable: rsc.io/pdf GO-2026-5781 (stack-overflow DoS, no patched
 	// version). Accepted because the path only parses files the operator put in
 	// the served directory. recover() cannot catch it; only replacing the
 	// dependency fixes it.
+	//
+	// rsc.io/pdf panics with "AES not implemented" when it decrypts a string
+	// in an AES-128 encrypted PDF (the default for permission-restricted PDFs
+	// that open without a password). That one can be recovered: list the book
+	// without metadata instead of failing the whole folder.
+	defer func() {
+		if recover() != nil {
+			title, author, description, subjects = "", "", "", nil
+		}
+	}()
+
 	reader, err := pdf.Open(path)
 	if err != nil {
 		return "", "", "", nil
@@ -707,11 +718,10 @@ func extractPdfMetadata(path string) (string, string, string, []string) {
 		return "", "", "", nil
 	}
 
-	title := info.Key("Title").Text()
-	author := info.Key("Author").Text()
-	description := info.Key("Subject").Text()
+	title = info.Key("Title").Text()
+	author = info.Key("Author").Text()
+	description = info.Key("Subject").Text()
 
-	var subjects []string
 	if kw := info.Key("Keywords").Text(); kw != "" {
 		for _, s := range strings.Split(kw, ",") {
 			if s = strings.TrimSpace(s); s != "" {
