@@ -703,12 +703,26 @@ func extractPdfMetadata(path string) (title, author, description string, subject
 	// that open without a password). That one can be recovered: list the book
 	// without metadata instead of failing the whole folder.
 	defer func() {
-		if recover() != nil {
+		if r := recover(); r != nil {
+			slog.Warn("pdf metadata extraction panicked", "path", path, "panic", r)
 			title, author, description, subjects = "", "", "", nil
 		}
 	}()
 
-	reader, err := pdf.Open(path)
+	// pdf.Open never closes the file it opens, which leaks one descriptor per
+	// scanned PDF. Open the file here so it is always closed.
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", "", nil
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil {
+		return "", "", "", nil
+	}
+
+	reader, err := pdf.NewReader(f, fi.Size())
 	if err != nil {
 		return "", "", "", nil
 	}
@@ -1292,10 +1306,10 @@ func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) b
 	if hideCalibreFiles &&
 		(strings.HasSuffix(filename, ".opf") ||
 			strings.HasPrefix(filename, "cover.") ||
-			strings.Contains(filename, "metadata.db") ||
-			strings.Contains(filename, "metadata_db_prefs_backup.json") ||
-			strings.Contains(filename, ".caltrash") ||
-			strings.Contains(filename, ".calnotes")) {
+			strings.HasPrefix(filename, "metadata.db") || // includes -journal/-wal
+			filename == "metadata_db_prefs_backup.json" ||
+			filename == ".caltrash" ||
+			filename == ".calnotes") {
 		return ignoreFile
 	}
 
