@@ -117,6 +117,22 @@ func TestScan(t *testing.T) {
 		}
 	})
 
+	t.Run("Scan keeps books named like a cover and shows the folder cover", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"Undercover.epub", "Discover.pdf", "cover.jpg"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true}
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		names := []string{}
+		for _, entry := range catalog.Entries {
+			names = append(names, entry.Name)
+		}
+		assert.ElementsMatch(t, []string{"Undercover.epub", "Discover.pdf"}, names)
+		assert.Equal(t, "/cover.jpg", catalog.Cover)
+	})
+
 	t.Run("Scan empty folder", func(t *testing.T) {
 		catalog, err := s.Scan("testdata/emptyFolder", "/emptyFolder", 1)
 		require.NoError(t, err)

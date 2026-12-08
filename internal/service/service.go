@@ -284,12 +284,12 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 	}
 
 	for _, entry := range dirEntries {
-		if fileShouldBeIgnored(entry.Name(), s.HideCalibreFiles, s.HideDotFiles) {
+		if s.ShowCovers && (entry.Name() == "cover.jpg" || entry.Name() == "folder.jpg") {
+			catalog.Cover = filepath.Join(urlPath, entry.Name())
 			continue
 		}
 
-		if s.ShowCovers && (entry.Name() == "cover.jpg" || entry.Name() == "folder.jpg") {
-			catalog.Cover = filepath.Join(urlPath, entry.Name())
+		if fileShouldBeIgnored(entry.Name(), s.HideCalibreFiles, s.HideDotFiles) {
 			continue
 		}
 
@@ -1280,8 +1280,8 @@ func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) b
 	}
 
 	if hideCalibreFiles &&
-		(strings.Contains(filename, ".opf") ||
-			strings.Contains(filename, "cover.") ||
+		(strings.HasSuffix(filename, ".opf") ||
+			strings.HasPrefix(filename, "cover.") ||
 			strings.Contains(filename, "metadata.db") ||
 			strings.Contains(filename, "metadata_db_prefs_backup.json") ||
 			strings.Contains(filename, ".caltrash") ||

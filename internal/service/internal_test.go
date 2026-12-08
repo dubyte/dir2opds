@@ -60,6 +60,9 @@ func TestFileShouldBeIgnored(t *testing.T) {
 	assert.False(t, fileShouldBeIgnored("metadata.opf", false, true))
 	assert.False(t, fileShouldBeIgnored(".", true, true))
 	assert.False(t, fileShouldBeIgnored("..", true, true))
+	assert.True(t, fileShouldBeIgnored("cover.jpg", true, true))
+	assert.False(t, fileShouldBeIgnored("Undercover.epub", true, true))
+	assert.False(t, fileShouldBeIgnored("Discover.pdf", true, true))
 }
 
 func TestSortEntries(t *testing.T) {
