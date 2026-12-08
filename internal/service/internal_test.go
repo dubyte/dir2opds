@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/zip"
+	"encoding/base64"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -276,7 +277,46 @@ func TestExtractMetadata(t *testing.T) {
 		title, author, description, subjects := extractPdfMetadata(path)
 		t.Logf("PDF Title: %q, Author: %q, Description: %q, Subjects: %v", title, author, description, subjects)
 	})
+
+	t.Run("Extract PDF with AES-128 encryption", func(t *testing.T) {
+		dir := t.TempDir()
+		pdfData, err := base64.StdEncoding.DecodeString(aes128PDF)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "secured.pdf"), pdfData, 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "other.txt"), []byte("text"), 0o644))
+
+		s := OPDS{TrustedRoot: dir, ExtractMetadata: true}
+		catalog, err := s.Scan(dir, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 2)
+		assert.Empty(t, catalog.Entries[1].Title)
+	})
 }
+
+// aes128PDF is a one-page PDF with a Title and an Author, encrypted with
+// AES-128, an empty user password and an owner password, like a
+// permission-restricted PDF. Made with pypdf:
+// PdfWriter.encrypt("", "owner", algorithm="AES-128").
+const aes128PDF = "" +
+	"JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPDU0NmUyNTE0MDJlNjI4ZTg5NGRl" +
+	"ZmUxNWQ2MjFjNDY5MTExYzNjNDNjNWRhYWZjNWMyOTg3MzViMGM2YjFjNzQ+Ci9UaXRsZSA8YzU3" +
+	"OWE3NzkzNzgyYzEyYTE2Njk5Mzk4OTU5MjJhOGIxODBiZGVlNTBlOWUyZTM0MzQwNjRlMTI0YTIx" +
+	"Nzc4MT4KL0F1dGhvciA8ODBmZDc4ZmI5ZTMyZWY2MGM0Y2YwMGU3Y2JlMDIxZGYzMmQ5MzgyZjRl" +
+	"ZDRkYmNhOTJmODNjYzg3ZDE4OWE0Zj4KPj4KZW5kb2JqCjIgMCBvYmoKPDwKL1R5cGUgL1BhZ2Vz" +
+	"Ci9Db3VudCAxCi9LaWRzIFsgNCAwIFIgXQo+PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvQ2F0" +
+	"YWxvZwovUGFnZXMgMiAwIFIKPj4KZW5kb2JqCjQgMCBvYmoKPDwKL1R5cGUgL1BhZ2UKL1Jlc291" +
+	"cmNlcyA8PAo+PgovTWVkaWFCb3ggWyAwLjAgMC4wIDIwMCAyMDAgXQovUGFyZW50IDIgMCBSCj4+" +
+	"CmVuZG9iago1IDAgb2JqCjw8Ci9WIDQKL1IgNAovTGVuZ3RoIDEyOAovUCA0Mjk0OTY3MjkyCi9G" +
+	"aWx0ZXIgL1N0YW5kYXJkCi9PIDw1NjZmYTg3M2VlMzNjNzk3Y2QzYjkwNGZkYWRmODE0YWZhMzRk" +
+	"ZjlhMzhmNmVkNDFiOTg0ZTJjNmRhMmFhNmY1PgovVSA8ZGMxNDQ1MmJiZTE1NzgwZGYyOGQ3MTAw" +
+	"MmY2NjUxODgyOGJmNGU1ZTRlNzU4YTQxNjQwMDRlNTZmZmZhMDEwOD4KL0NGIDw8Ci9TdGRDRiA8" +
+	"PAovQXV0aEV2ZW50IC9Eb2NPcGVuCi9DRk0gL0FFU1YyCi9MZW5ndGggMTYKPj4KPj4KL1N0bUYg" +
+	"L1N0ZENGCi9TdHJGIC9TdGRDRgo+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBm" +
+	"IAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAyNjIgMDAwMDAgbiAKMDAwMDAwMDMyMSAwMDAw" +
+	"MCBuIAowMDAwMDAwMzcwIDAwMDAwIG4gCjAwMDAwMDA0NjQgMDAwMDAgbiAKdHJhaWxlcgo8PAov" +
+	"U2l6ZSA2Ci9Sb290IDMgMCBSCi9JbmZvIDEgMCBSCi9JRCBbIDw5Y2UyZDIyNDgzNDQ0MTczMzY0" +
+	"Y2M5M2MwMzNiNjcxZT4gPDljZTJkMjI0ODM0NDQxNzMzNjRjYzkzYzAzM2I2NzFlPiBdCi9FbmNy" +
+	"eXB0IDUgMCBSCj4+CnN0YXJ0eHJlZgo3NzEKJSVFT0YK"
 
 func TestParsePage(t *testing.T) {
 	assert.Equal(t, 1, parsePage(""))
