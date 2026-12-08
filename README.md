@@ -57,10 +57,10 @@ dir2opds is ideal for anyone who wants a **self-hosted digital library** without
 
 ## Quick start
 
-Using Docker (replace `v1.12.4` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
+Using Docker (replace `v1.12.5` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
 
 ```bash
-docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.12.4
+docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.12.5
 ```
 
 ```
@@ -302,7 +302,7 @@ This project is licensed under the **GNU General Public License v3.0**. See [LIC
 
 - **@clach04** — Testing and reporting missing content type for comics.
 - **@evgeni** — FB2 metadata extraction (title, authors, genres, annotation) and tests.
-- **@jayhemnani9910** — URL escaping fixes for `%` and `#` in book and folder names, and the EPUB multi-author and title fix.
+- **@jayhemnani9910** — URL escaping fixes for `%` and `#` in book and folder names, the EPUB multi-author and title fix, the "cover." file-hiding fix, and the AES-encrypted PDF fix.
 - **@kulak** — Add podman support.
 - **@masked-owl** — Reporting the HTTP path traversal security issue.
 - **@mufeedali** — Update to push image to ghcr.io.

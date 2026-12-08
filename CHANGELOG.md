@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.5] - 2026-12-07
+
+### Fixed
+
+- **Books whose name contains `cover.` were hidden (#86)** — with the default `-hide-calibre-files`, any file whose name contained `cover.` (e.g. `Undercover.epub`, `Discover.pdf`) was dropped from every feed and from search. The same check dropped `cover.jpg` before `-show-covers` saw it, so only `folder.jpg` ever worked as a folder cover. Calibre files are now matched as `cover.` prefix and `.opf` suffix, and the cover check runs first, so `cover.jpg` becomes the folder cover.
+- **One AES-encrypted PDF emptied its whole folder (#87)** — permission-restricted PDFs (AES-128, empty user password) made `rsc.io/pdf` panic with `AES not implemented` during metadata extraction, so the folder's feed and HTML page returned an empty reply. The panic is now recovered and the book is listed by its file name.
+- **File descriptor leak, silent panics, and loose Calibre name matching (#88)** — `rsc.io/pdf`'s `pdf.Open` never closed its file, leaking one descriptor per scanned PDF; files are now opened and closed by dir2opds. Recovered PDF panics are logged with `slog.Warn`. The remaining Calibre checks (`metadata.db`, `metadata_db_prefs_backup.json`, `.caltrash`, `.calnotes`) now use exact or prefix matches, so book titles containing those names are no longer hidden.
+
 ## [1.12.4] - 2026-12-02
 
 ### Fixed
