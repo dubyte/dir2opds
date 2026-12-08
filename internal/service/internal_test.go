@@ -64,6 +64,13 @@ func TestFileShouldBeIgnored(t *testing.T) {
 	assert.True(t, fileShouldBeIgnored("cover.jpg", true, true))
 	assert.False(t, fileShouldBeIgnored("Undercover.epub", true, true))
 	assert.False(t, fileShouldBeIgnored("Discover.pdf", true, true))
+	assert.True(t, fileShouldBeIgnored("metadata.db", true, false))
+	assert.True(t, fileShouldBeIgnored("metadata.db-journal", true, false))
+	assert.True(t, fileShouldBeIgnored("metadata_db_prefs_backup.json", true, false))
+	assert.True(t, fileShouldBeIgnored(".caltrash", true, false))
+	assert.True(t, fileShouldBeIgnored(".calnotes", true, false))
+	assert.False(t, fileShouldBeIgnored("Using metadata.db.pdf", true, false))
+	assert.False(t, fileShouldBeIgnored("my.calnotes.epub", true, false))
 }
 
 func TestSortEntries(t *testing.T) {
@@ -289,7 +296,41 @@ func TestExtractMetadata(t *testing.T) {
 		catalog, err := s.Scan(dir, "/", 1)
 		require.NoError(t, err)
 		require.Len(t, catalog.Entries, 2)
-		assert.Empty(t, catalog.Entries[1].Title)
+		for _, entry := range catalog.Entries {
+			if entry.Name == "secured.pdf" {
+				assert.Empty(t, entry.Title)
+			}
+		}
+
+		var title, author, description string
+		var subjects []string
+		assert.NotPanics(t, func() {
+			title, author, description, subjects = extractPdfMetadata(filepath.Join(dir, "secured.pdf"))
+		})
+		assert.Empty(t, title)
+		assert.Empty(t, author)
+		assert.Empty(t, description)
+		assert.Nil(t, subjects)
+	})
+
+	t.Run("Extract PDF closes the file", func(t *testing.T) {
+		fdDir := "/proc/self/fd"
+		if _, err := os.Stat(fdDir); err != nil {
+			t.Skip("needs /proc/self/fd")
+		}
+		countFDs := func() int {
+			fds, err := os.ReadDir(fdDir)
+			require.NoError(t, err)
+			return len(fds)
+		}
+
+		path := filepath.Join("testdata", "mybook", "mybook.pdf")
+		before := countFDs()
+		for range 50 {
+			extractPdfMetadata(path)
+		}
+		// Allow a little slack for descriptors opened by the runtime.
+		assert.Less(t, countFDs()-before, 10)
 	})
 }
 
