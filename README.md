@@ -272,6 +272,7 @@ These OPDS clients have been tested with dir2opds:
 | Client | Platform | Notes |
 |--------|----------|--------|
 | [Moon+ Reader](https://play.google.com/store/apps/details?id=com.flyersoft.moonreader) | Android | Tested |
+| [OPDS Reader](https://play.google.com/store/apps/details?id=ru.grimsel.opdsreader.play) | Android | Tested by the app developer |
 | [Cantook](https://apps.apple.com/us/app/cantook-by-aldiko/id1476410111) | iPhone | Tested |
 | [KYBook 3](https://apps.apple.com/us/app/kybook-3-ebook-reader/id1348198785) | iOS | Enable **Settings → Apps → KyBook 3 → Local Network**. Older app may not show the prompt; enable manually. |
 
