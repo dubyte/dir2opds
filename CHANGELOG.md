@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-27
+
 ### Added
 
 - **Repeatable `-dir` with named mounts (#91)** — `-dir` can now be passed multiple times to serve several directories from one server. A single unaliased `-dir /path` keeps its existing behavior at `/`. Multiple directories or `name=path` entries are mounted under `/<name>` with a navigation feed listing them at `/`. Search, cover URLs, HTML links, and path verification are mount-aware, and each mount keeps its own trusted root. Previously, repeating `-dir` silently kept only the last value; now it creates named mounts.
