@@ -411,49 +411,49 @@ var acquisitionFeed = `<?xml version="1.0" encoding="UTF-8"?>
       <updated>2020-05-25T00:00:00+00:00</updated>
       <entry>
           <title>mybook copy.epub</title>
-          <id>/mybookmybook copy.epub</id>
+          <id>/mybook/mybook copy.epub</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook%20copy.epub" type="application/epub+zip" title="mybook copy.epub"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook copy.txt</title>
-          <id>/mybookmybook copy.txt</id>
+          <id>/mybook/mybook copy.txt</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook%20copy.txt" type="text/plain; charset=utf-8" title="mybook copy.txt"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook-win1251.fb2</title>
-          <id>/mybookmybook-win1251.fb2</id>
+          <id>/mybook/mybook-win1251.fb2</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook-win1251.fb2" type="text/fb2+xml; charset=utf-8" title="mybook-win1251.fb2"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook.epub</title>
-          <id>/mybookmybook.epub</id>
+          <id>/mybook/mybook.epub</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook.epub" type="application/epub+zip" title="mybook.epub"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook.fb2</title>
-          <id>/mybookmybook.fb2</id>
+          <id>/mybook/mybook.fb2</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook.fb2" type="text/fb2+xml; charset=utf-8" title="mybook.fb2"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook.pdf</title>
-          <id>/mybookmybook.pdf</id>
+          <id>/mybook/mybook.pdf</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook.pdf" type="application/pdf" title="mybook.pdf"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook.txt</title>
-          <id>/mybookmybook.txt</id>
+          <id>/mybook/mybook.txt</id>
           <link rel="http://opds-spec.org/acquisition/open-access" href="/mybook/mybook.txt" type="text/plain; charset=utf-8" title="mybook.txt"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
@@ -1107,6 +1107,220 @@ func TestFeedLinksEscapeFolderName(t *testing.T) {
 		body := w.Body.String()
 		assert.Contains(t, body, `rel="up" href="/C%23%20Programming"`)
 		assert.NotContains(t, body, `href="/C# Programming`)
+	})
+}
+
+func TestNamedMounts(t *testing.T) {
+	base := t.TempDir()
+	booksDir := filepath.Join(base, "books")
+	pdfsDir := filepath.Join(base, "pdfs")
+	seriesDir := filepath.Join(booksDir, "series")
+	require.NoError(t, os.MkdirAll(seriesDir, 0o755))
+	require.NoError(t, os.MkdirAll(pdfsDir, 0o755))
+	writeTestEpubWithCover(t, filepath.Join(booksDir, "book.epub"))
+	require.NoError(t, os.WriteFile(filepath.Join(seriesDir, "sequel.epub"), []byte("sequel"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(booksDir, ".secret"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(booksDir, ".secret", "hidden.epub"), []byte("hidden"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(pdfsDir, "paper.pdf"), []byte("%PDF-1.4"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "secret.txt"), []byte("secret"), 0o644))
+
+	s := service.OPDS{
+		Mounts: []service.Mount{
+			{Name: "books", Root: booksDir},
+			{Name: "pdfs", Root: pdfsDir},
+		},
+		HideCalibreFiles: true,
+		HideDotFiles:     true,
+		ExtractMetadata:  true,
+		NoCache:          true,
+	}
+
+	t.Run("root navigation lists mounts", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, s.Handler(w, req))
+
+		resp := w.Result()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=navigation", resp.Header.Get("Content-Type"))
+		body := w.Body.String()
+		assert.Contains(t, body, `<title>books</title>`)
+		assert.Contains(t, body, `rel="subsection" href="/books" type="application/atom+xml;profile=opds-catalog;kind=acquisition"`)
+		assert.Contains(t, body, `<title>pdfs</title>`)
+		assert.Contains(t, body, `rel="subsection" href="/pdfs" type="application/atom+xml;profile=opds-catalog;kind=acquisition"`)
+		assert.NotContains(t, body, "paper.pdf")
+	})
+
+	t.Run("mount root serves its directory", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/books", nil)
+		require.NoError(t, s.Handler(w, req))
+
+		resp := w.Result()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=acquisition", resp.Header.Get("Content-Type"))
+		body := w.Body.String()
+		assert.Contains(t, body, `href="/books/book.epub"`)
+		assert.Contains(t, body, `<id>/books/book.epub</id>`)
+		assert.Contains(t, body, `rel="subsection" href="/books/series"`)
+		assert.NotContains(t, body, "secret.txt")
+	})
+
+	t.Run("nested file under mount is served", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/books/series/sequel.epub", nil)
+		require.NoError(t, s.Handler(w, req))
+
+		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.Equal(t, "sequel", w.Body.String())
+	})
+
+	t.Run("cover resolves under mount", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/cover?file=/books/book.epub", nil)
+		require.NoError(t, s.CoverHandler(w, req))
+
+		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.Equal(t, "image/jpeg", w.Result().Header.Get("Content-Type"))
+	})
+
+	t.Run("paths cannot escape a mount", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/books/../secret.txt", nil)
+		req.URL.Path = "/books/../secret.txt"
+		require.NoError(t, s.Handler(w, req))
+
+		assert.Equal(t, http.StatusNotFound, w.Result().StatusCode)
+		assert.NotContains(t, w.Body.String(), "secret")
+	})
+
+	t.Run("unknown mount returns 404", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/missing/file.epub", nil)
+		require.NoError(t, s.Handler(w, req))
+
+		assert.Equal(t, http.StatusNotFound, w.Result().StatusCode)
+	})
+
+	t.Run("search walks every mount with URL prefixes", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=sequel", nil)
+		require.NoError(t, s.SearchHandler(w, req))
+		assert.Contains(t, w.Body.String(), `href="/books/series/sequel.epub"`)
+		assert.Contains(t, w.Body.String(), `<id>/books/series/sequel.epub</id>`)
+
+		w2 := httptest.NewRecorder()
+		req2 := httptest.NewRequest(http.MethodGet, "/search?q=paper", nil)
+		require.NoError(t, s.SearchHandler(w2, req2))
+		assert.Contains(t, w2.Body.String(), `href="/pdfs/paper.pdf"`)
+	})
+
+	t.Run("search covers dot-named mount roots but still skips hidden nested paths", func(t *testing.T) {
+		hiddenRoot := filepath.Join(base, ".hidden")
+		require.NoError(t, os.MkdirAll(hiddenRoot, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(hiddenRoot, "hiddenbook.epub"), []byte("x"), 0o644))
+
+		withHiddenMount := s
+		withHiddenMount.Mounts = append([]service.Mount{{Name: ".hidden", Root: hiddenRoot}}, s.Mounts...)
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=hidden", nil)
+		require.NoError(t, withHiddenMount.SearchHandler(w, req))
+
+		body := w.Body.String()
+		assert.Contains(t, body, `href="/.hidden/hiddenbook.epub"`)
+		assert.NotContains(t, body, "hidden.epub")
+	})
+
+	t.Run("HTML search links stay under the mount prefix", func(t *testing.T) {
+		html := s
+		html.EnableHTML = true
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=sequel", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, html.SearchHandler(w, req))
+
+		body := w.Body.String()
+		assert.Contains(t, body, `href="/books/series/sequel.epub"`)
+		assert.NotContains(t, body, `href="/series/sequel.epub"`)
+	})
+
+	t.Run("HTML mount view keeps cover and entry links under mount prefix", func(t *testing.T) {
+		html := s
+		html.EnableHTML = true
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/books", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, html.Handler(w, req))
+
+		body := w.Body.String()
+		assert.Contains(t, body, `href="/books/book.epub"`)
+		assert.Contains(t, body, `src="/cover?file=%2Fbooks%2Fbook.epub"`)
+	})
+
+	t.Run("mount root paginates", func(t *testing.T) {
+		paged := s
+		paged.PageSize = 1
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/?page=1", nil)
+		require.NoError(t, paged.Handler(w, req))
+		assert.Contains(t, w.Body.String(), `href="/books"`)
+		assert.NotContains(t, w.Body.String(), `href="/pdfs"`)
+
+		w2 := httptest.NewRecorder()
+		req2 := httptest.NewRequest(http.MethodGet, "/?page=2", nil)
+		require.NoError(t, paged.Handler(w2, req2))
+		assert.Contains(t, w2.Body.String(), `href="/pdfs"`)
+		assert.NotContains(t, w2.Body.String(), `href="/books"`)
+	})
+
+	t.Run("HTML root links mounts", func(t *testing.T) {
+		html := s
+		html.EnableHTML = true
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, html.Handler(w, req))
+
+		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.Contains(t, w.Body.String(), `href="/books"`)
+		assert.Contains(t, w.Body.String(), `href="/pdfs"`)
+	})
+
+	t.Run("single unnamed mount serves directly at root", func(t *testing.T) {
+		direct := service.OPDS{
+			Mounts:           []service.Mount{{Root: booksDir}},
+			HideCalibreFiles: true,
+			HideDotFiles:     true,
+			NoCache:          true,
+		}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, direct.Handler(w, req))
+
+		resp := w.Result()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=acquisition", resp.Header.Get("Content-Type"))
+		assert.Contains(t, w.Body.String(), `href="/book.epub"`)
+	})
+
+	t.Run("single named mount still gets a root listing", func(t *testing.T) {
+		single := service.OPDS{
+			Mounts:           []service.Mount{{Name: "books", Root: booksDir}},
+			HideCalibreFiles: true,
+			HideDotFiles:     true,
+			NoCache:          true,
+		}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, single.Handler(w, req))
+		assert.Contains(t, w.Body.String(), `href="/books"`)
+
+		w2 := httptest.NewRecorder()
+		req2 := httptest.NewRequest(http.MethodGet, "/books", nil)
+		require.NoError(t, single.Handler(w2, req2))
+		assert.Contains(t, w2.Body.String(), `href="/books/book.epub"`)
 	})
 }
 

@@ -57,8 +57,17 @@ const (
 	hiddenFilePrefix = "."
 )
 
+// Mount maps a filesystem root to a URL path prefix. An empty Name serves Root
+// directly at "/"; a non-empty Name serves it under "/<Name>".
+// Root must be a canonical directory path with symlinks already resolved.
+type Mount struct {
+	Name string
+	Root string
+}
+
 type OPDS struct {
 	TrustedRoot      string
+	Mounts           []Mount
 	HideCalibreFiles bool
 	HideDotFiles     bool
 	NoCache          bool
@@ -339,7 +348,12 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 	}
 
 	s.sortEntries(catalog.Entries)
+	s.paginateCatalog(catalog, page)
 
+	return catalog, nil
+}
+
+func (s OPDS) paginateCatalog(catalog *Catalog, page int) {
 	total := len(catalog.Entries)
 	pageSize := s.pageSize()
 	if page < 1 {
@@ -367,7 +381,71 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 	catalog.Page = page
 	catalog.PageSize = pageSize
 	catalog.Entries = catalog.Entries[start:end]
+}
 
+func (s OPDS) mounts() []Mount {
+	if len(s.Mounts) > 0 {
+		return s.Mounts
+	}
+	if s.TrustedRoot != "" {
+		return []Mount{{Root: s.TrustedRoot}}
+	}
+	return nil
+}
+
+func (s OPDS) hasMountRoot() bool {
+	mounts := s.mounts()
+	return len(mounts) > 1 || (len(mounts) == 1 && mounts[0].Name != "")
+}
+
+// resolveMount maps a decoded URL path to its mount and the path relative to
+// that mount's filesystem root.
+func (s OPDS) resolveMount(urlPath string) (Mount, string, bool) {
+	mounts := s.mounts()
+	if len(mounts) == 0 {
+		return Mount{}, "", false
+	}
+	if len(mounts) == 1 && mounts[0].Name == "" {
+		return mounts[0], strings.TrimPrefix(urlPath, "/"), true
+	}
+
+	trimmed := strings.TrimPrefix(urlPath, "/")
+	for _, mount := range mounts {
+		if trimmed == mount.Name {
+			return mount, "", true
+		}
+		if strings.HasPrefix(trimmed, mount.Name+"/") {
+			return mount, strings.TrimPrefix(trimmed, mount.Name+"/"), true
+		}
+	}
+	return Mount{}, "", false
+}
+
+func (s OPDS) scanMountRoot(page int) (*Catalog, error) {
+	catalog := &Catalog{
+		ID:    "/",
+		Title: "Catalog in /",
+		Type:  pathTypeDirOfDirs,
+	}
+
+	for _, mount := range s.mounts() {
+		info, err := os.Stat(mount.Root)
+		if err != nil {
+			return nil, err
+		}
+		catalog.Entries = append(catalog.Entries, CatalogEntry{
+			Name:    mount.Name,
+			Type:    getPathType(mount.Root),
+			ModTime: info.ModTime(),
+			Size:    info.Size(),
+		})
+		if info.ModTime().After(catalog.ModTime) {
+			catalog.ModTime = info.ModTime()
+		}
+	}
+
+	s.sortEntries(catalog.Entries)
+	s.paginateCatalog(catalog, page)
 	return catalog, nil
 }
 
@@ -777,10 +855,25 @@ func (s OPDS) Handler(w http.ResponseWriter, req *http.Request) error {
 	// net/http has already decoded the path
 	urlPath := req.URL.Path
 
-	fPath := filepath.Join(s.TrustedRoot, urlPath)
+	if s.hasMountRoot() && (urlPath == "/" || urlPath == "") {
+		s = s.withRequestOptions(req)
+		catalog, err := s.scanMountRoot(parsePage(req.URL.Query().Get("page")))
+		if err != nil {
+			slog.Error("error scanning mounts", "error", err)
+			return err
+		}
+		return s.serveCatalog(w, req, catalog)
+	}
 
-	// verifyPath avoid the http transversal by checking the path is under DirRoot
-	_, err = verifyPath(fPath, s.TrustedRoot)
+	mount, relPath, ok := s.resolveMount(urlPath)
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return nil
+	}
+	fPath := filepath.Join(mount.Root, filepath.FromSlash(relPath))
+
+	// verifyPath avoid the http transversal by checking the path is under the mount root
+	_, err = verifyPath(fPath, mount.Root)
 	if err != nil {
 		slog.Error("verify path error", "error", err)
 		w.WriteHeader(http.StatusNotFound)
@@ -801,22 +894,29 @@ func (s OPDS) Handler(w http.ResponseWriter, req *http.Request) error {
 		return nil
 	}
 
-	page := parsePage(req.URL.Query().Get("page"))
-	sortBy := getSortFromQuery(req)
-	if sortBy != "" {
-		s.SortBy = sortBy
-	}
-
-	complete := req.URL.Query().Get("complete") == "true"
-	if complete {
-		s.NoPagination = true
-	}
-
-	catalog, err := s.Scan(fPath, urlPath, page)
+	s = s.withRequestOptions(req)
+	catalog, err := s.Scan(fPath, urlPath, parsePage(req.URL.Query().Get("page")))
 	if err != nil {
 		slog.Error("error scanning path", "error", err)
 		return err
 	}
+	return s.serveCatalog(w, req, catalog)
+}
+
+func (s OPDS) withRequestOptions(req *http.Request) OPDS {
+	sortBy := getSortFromQuery(req)
+	if sortBy != "" {
+		s.SortBy = sortBy
+	}
+	if req.URL.Query().Get("complete") == "true" {
+		s.NoPagination = true
+	}
+	return s
+}
+
+func (s OPDS) serveCatalog(w http.ResponseWriter, req *http.Request, catalog *Catalog) error {
+	var err error
+	urlPath := req.URL.Path
 
 	slog.Debug("request",
 		"urlPath", urlPath,
@@ -887,31 +987,39 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 		Type:  pathTypeDirOfFiles,
 	}
 
-	err := filepath.Walk(s.TrustedRoot, func(path string, info os.FileInfo, err error) error {
+	for _, mount := range s.mounts() {
+		err := filepath.Walk(mount.Root, func(fp string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			if fp != mount.Root && fileShouldBeIgnored(info.Name(), s.HideCalibreFiles, s.HideDotFiles) {
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+
+			if !info.IsDir() && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {
+				relPath, err := filepath.Rel(mount.Root, fp)
+				if err != nil {
+					return err
+				}
+				relPath = filepath.ToSlash(relPath)
+				if mount.Name != "" {
+					relPath = mount.Name + "/" + relPath
+				}
+				catalog.Entries = append(catalog.Entries, CatalogEntry{
+					Name:    relPath,
+					Type:    pathTypeFile,
+					ModTime: info.ModTime(),
+					Size:    info.Size(),
+				})
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		if fileShouldBeIgnored(info.Name(), s.HideCalibreFiles, s.HideDotFiles) {
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if !info.IsDir() && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {
-			relPath, _ := filepath.Rel(s.TrustedRoot, path)
-			catalog.Entries = append(catalog.Entries, CatalogEntry{
-				Name:    relPath,
-				Type:    pathTypeFile,
-				ModTime: info.ModTime(),
-				Size:    info.Size(),
-			})
-		}
-		return nil
-	})
-
-	if err != nil {
-		return err
 	}
 
 	s.sortEntries(catalog.Entries)
@@ -988,10 +1096,16 @@ func (s OPDS) CoverHandler(w http.ResponseWriter, req *http.Request) error {
 	}
 
 	// Query().Get has already decoded the value
-	fPath := filepath.Join(s.TrustedRoot, filePath)
+	mount, relPath, ok := s.resolveMount(filePath)
+	if !ok {
+		slog.Error("cover mount not found", "file", filePath)
+		w.WriteHeader(http.StatusNotFound)
+		return nil
+	}
+	fPath := filepath.Join(mount.Root, filepath.FromSlash(relPath))
 
-	// verifyPath avoid the http transversal by checking the path is under TrustedRoot
-	_, err := verifyPath(fPath, s.TrustedRoot)
+	// verifyPath avoid the http transversal by checking the path is under the mount root
+	_, err := verifyPath(fPath, mount.Root)
 	if err != nil {
 		slog.Error("verify path error for cover", "error", err)
 		w.WriteHeader(http.StatusNotFound)
@@ -1238,7 +1352,7 @@ func (s OPDS) makeFeed(catalog *Catalog, req *http.Request) opds.Feed {
 		}
 
 		entryBuilder := opds.EntryBuilder.
-			ID(req.URL.Path + entry.Name).
+			ID(entryPath).
 			Title(title).
 			Published(entry.ModTime.UTC()).
 			Updated(entry.ModTime.UTC()).
