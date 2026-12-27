@@ -104,7 +104,7 @@ dir2opds -dir /path/to/books -port 8080
 |------|-------------|
 | `-hide-calibre-files` | Hide files stored by Calibre (default: `true`). The old `-calibre` flag still works but will show a deprecation warning. |
 | `-debug` | Log requests |
-| `-dir` | Directory with books (default: `./books`) |
+| `-dir` | Directory with books (default: `./books`). Repeat to serve multiple directories; use `name=path` for a named mount. |
 | `-enable-cache` | Enable ETag/Last-Modified headers for conditional requests (bandwidth optimization) |
 | `-enable-html` | Enable web-friendly HTML view for browsers |
 | `-extract-metadata` | Extract title/author/description/series/subjects from EPUB, title/author from PDF, and covers from EPUB (default: `true`) |
@@ -121,6 +121,44 @@ dir2opds -dir /path/to/books -port 8080
 | `-show-covers` | Use `cover.jpg` or `folder.jpg` as catalog covers (default: `true`) |
 | `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
+
+### Serving multiple directories (named mounts)
+
+`-dir` can be repeated to serve several directories from one server. A single,
+unaliased `-dir /path` keeps the original behavior: `/` itself serves that
+directory.
+
+When you pass more than one `-dir`, or when you name a mount with
+`name=path`, each directory is exposed as a **named mount** under `/<name>`,
+and `/` becomes a navigation feed listing the mounts:
+
+```bash
+# Two unaliased directories: mounted at /books and /pdfs
+dir2opds -dir /srv/books -dir /srv/pdfs
+
+# Explicit mount names (useful when basenames collide or are reserved)
+dir2opds -dir books=/srv/library/books -dir comics=/srv/comics
+
+# A single named mount: mounted at /books, with / listing it
+dir2opds -dir books=/srv/books
+```
+
+Rules and behavior:
+
+- In a multi-directory invocation, an unaliased entry uses the directory
+  basename as its mount name. If two directories have the same basename, use
+  `name=path` to give them distinct names.
+- A mount name is a single URL path segment: it cannot contain `/` or `\`, and
+  cannot be `.` or `..`. Names must be unique and cannot be the reserved
+  routes `health`, `search`, `cover`, or `opensearch.xml`.
+- Each mount has its own trusted filesystem root. Path traversal and symlink
+  checks are performed against the selected mount's root.
+- `-search` searches every mount; results and cover links include the mount
+  prefix (e.g. `/books/book.epub`).
+- The optional HTML view lists mounts on the home page and keeps navigation
+  links within the mount prefix.
+- If a path looks like `name=path` (for example a relative directory literally
+  named `a=b`), refer to it as `./a=b` or assign an explicit mount name.
 
 ### Legacy Behavior (Pre-v1.10.0)
 

@@ -25,14 +25,26 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/dubyte/dir2opds/internal/service"
 )
 
+type multiFlag []string
+
+func (f *multiFlag) String() string {
+	return strings.Join(*f, ", ")
+}
+
+func (f *multiFlag) Set(value string) error {
+	*f = append(*f, value)
+	return nil
+}
+
 var (
 	port             = flag.String("port", "8080", "The server will listen in this port.")
 	host             = flag.String("host", "0.0.0.0", "The server will listen in this host.")
-	dirRoot          = flag.String("dir", "./books", "A directory with books.")
+	dirSpecs         multiFlag
 	debug            = flag.Bool("debug", false, "If it is set it will log the requests.")
 	hideCalibreFiles = flag.Bool("hide-calibre-files", true, "Hide files stored by calibre.")
 	hideDotFiles     = flag.Bool("hide-dot-files", true, "Hide files that starts with dot.")
@@ -53,6 +65,10 @@ var (
 	// Will be deprecated in a future version; use -hide-calibre-files instead
 	calibre = flag.Bool("calibre", true, "Hide files stored by calibre. Will be deprecated; use -hide-calibre-files.")
 )
+
+func init() {
+	flag.Var(&dirSpecs, "dir", "Directory with books. Repeat to serve multiple directories; use name=path for named mounts (default ./books).")
+}
 
 func main() {
 
@@ -78,15 +94,21 @@ func main() {
 	logger := slog.New(handler).With("base_url", *baseURL)
 	slog.SetDefault(logger)
 
-	// Use the absolute canonical path of the dir parm as the trustedRoot.
+	// Use the absolute canonical path of each dir parameter as a trusted root.
 	// Helps avoid http path traversal. https://github.com/dubyte/dir2opds/issues/17
-	absolutePath, err := absoluteCanonicalPath(*dirRoot)
+	mounts, err := buildMounts(dirSpecs)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", err)
 		os.Exit(1)
 	}
 
-	slog.Info("trusted root", "path", absolutePath)
+	for _, mount := range mounts {
+		if mount.Name == "" {
+			slog.Info("trusted root", "path", mount.Root)
+		} else {
+			slog.Info("trusted root", "mount", mount.Name, "path", mount.Root)
+		}
+	}
 
 	fmt.Println(startValues())
 
@@ -110,7 +132,7 @@ func main() {
 	}
 
 	s := service.OPDS{
-		TrustedRoot:      absolutePath,
+		Mounts:           mounts,
 		HideCalibreFiles: hideCalibre,
 		HideDotFiles:     *hideDotFiles,
 		NoCache:          *noCache,
@@ -146,6 +168,101 @@ func main() {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+type dirSpec struct {
+	label string
+	path  string
+	named bool
+}
+
+var reservedMountNames = map[string]bool{
+	"health":         true,
+	"search":         true,
+	"cover":          true,
+	"opensearch.xml": true,
+}
+
+func validateMountName(name string) error {
+	if name == "" {
+		return fmt.Errorf("invalid mount name: name cannot be empty")
+	}
+	if name == "." || name == ".." {
+		return fmt.Errorf("invalid mount name %q", name)
+	}
+	if strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid mount name %q: must be a single URL path segment", name)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("invalid mount name %q: control characters are not allowed", name)
+		}
+	}
+	if reservedMountNames[name] {
+		return fmt.Errorf("invalid mount name %q: reserved for a dir2opds endpoint", name)
+	}
+	return nil
+}
+
+func parseDirSpec(raw string) (dirSpec, error) {
+	if raw == "" {
+		return dirSpec{}, fmt.Errorf("empty -dir value")
+	}
+	if label, rest, ok := strings.Cut(raw, "="); ok {
+		if label == "" {
+			return dirSpec{}, fmt.Errorf("invalid mount name in -dir %q: name cannot be empty", raw)
+		}
+		if !strings.ContainsAny(label, `/\`) && label != "." && label != ".." {
+			if rest == "" {
+				return dirSpec{}, fmt.Errorf("missing directory after mount name in -dir %q", raw)
+			}
+			if err := validateMountName(label); err != nil {
+				return dirSpec{}, err
+			}
+			return dirSpec{label: label, path: rest, named: true}, nil
+		}
+	}
+	return dirSpec{path: raw}, nil
+}
+
+func buildMounts(specs []string) ([]service.Mount, error) {
+	if len(specs) == 0 {
+		specs = []string{"./books"}
+	}
+
+	parsed := make([]dirSpec, 0, len(specs))
+	for _, raw := range specs {
+		spec, err := parseDirSpec(raw)
+		if err != nil {
+			return nil, err
+		}
+		parsed = append(parsed, spec)
+	}
+
+	multiple := len(parsed) > 1
+	seen := make(map[string]bool, len(parsed))
+	mounts := make([]service.Mount, 0, len(parsed))
+	for _, spec := range parsed {
+		root, err := absoluteCanonicalPath(spec.path)
+		if err != nil {
+			return nil, err
+		}
+		label := spec.label
+		if !spec.named && multiple {
+			label = filepath.Base(root)
+		}
+		if label != "" {
+			if err := validateMountName(label); err != nil {
+				return nil, err
+			}
+			if seen[label] {
+				return nil, fmt.Errorf("duplicate mount name %q: use -dir name=path to choose distinct names", label)
+			}
+			seen[label] = true
+		}
+		mounts = append(mounts, service.Mount{Name: label, Root: root})
+	}
+	return mounts, nil
 }
 
 func parseMimeMap(s string) map[string]string {
