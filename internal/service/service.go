@@ -1229,17 +1229,20 @@ func (s OPDS) makeFeed(catalog *Catalog, req *http.Request) opds.Feed {
 
 		href := s.joinURL((&url.URL{Path: entryPath}).String())
 
+		linkBuilder := opds.LinkBuilder.
+			Rel(getRel(entry.Name, entry.Type)).
+			Href(href).
+			Type(s.getType(entry.Name, entry.Type))
+		if entry.Type == pathTypeFile {
+			linkBuilder = linkBuilder.Title(entry.Name)
+		}
+
 		entryBuilder := opds.EntryBuilder.
 			ID(req.URL.Path + entry.Name).
 			Title(title).
 			Published(entry.ModTime.UTC()).
 			Updated(entry.ModTime.UTC()).
-			AddLink(opds.LinkBuilder.
-				Rel(getRel(entry.Name, entry.Type)).
-				Title(entry.Name).
-				Href(href).
-				Type(s.getType(entry.Name, entry.Type)).
-				Build())
+			AddLink(linkBuilder.Build())
 
 		if entry.Author != "" {
 			entryBuilder = entryBuilder.Author(&opds.Person{Name: entry.Author})
