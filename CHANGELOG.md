@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Folder navigation links no longer repeat the folder name in an optional `title` attribute (#91)** — `rel="subsection"` links now rely on the entry `<title>`, matching the OPDS navigation model. Acquisition links keep their file-name titles. This also avoids a released KOReader bug that mistook a folder named exactly `pdf` for a PDF download link.
+
 ## [1.12.5] - 2026-12-07
 
 ### Fixed

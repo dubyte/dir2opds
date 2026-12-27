@@ -95,6 +95,33 @@ func TestHandler(t *testing.T) {
 
 }
 
+func TestSubsectionLinksOmitTitle(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "pdf"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pdf", "book.pdf"), []byte("%PDF-1.4"), 0o644))
+
+	s := service.OPDS{
+		TrustedRoot:      root,
+		HideCalibreFiles: true,
+		HideDotFiles:     true,
+	}
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, s.Handler(w, req))
+	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+
+	body := w.Body.String()
+	assert.Contains(t, body, `<link rel="subsection" href="/pdf" type="application/atom+xml;profile=opds-catalog;kind=acquisition"></link>`)
+	assert.NotContains(t, body, `title="pdf"`)
+
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/pdf", nil)
+	require.NoError(t, s.Handler(w2, req2))
+	require.Equal(t, http.StatusOK, w2.Result().StatusCode)
+	assert.Contains(t, w2.Body.String(), `href="/pdf/book.pdf" type="application/pdf" title="book.pdf"`)
+}
+
 func TestScan(t *testing.T) {
 	s := service.OPDS{TrustedRoot: "testdata", HideCalibreFiles: true, HideDotFiles: true}
 
@@ -300,21 +327,21 @@ var feed = `<?xml version="1.0" encoding="UTF-8"?>
       <entry>
           <title>emptyFolder</title>
           <id>/emptyFolder</id>
-          <link rel="subsection" href="/emptyFolder" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="emptyFolder"></link>
+          <link rel="subsection" href="/emptyFolder" type="application/atom+xml;profile=opds-catalog;kind=navigation"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>mybook</title>
           <id>/mybook</id>
-          <link rel="subsection" href="/mybook" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="mybook"></link>
+          <link rel="subsection" href="/mybook" type="application/atom+xml;profile=opds-catalog;kind=acquisition"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
       <entry>
           <title>new folder</title>
           <id>/new folder</id>
-          <link rel="subsection" href="/new%20folder" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="new folder"></link>
+          <link rel="subsection" href="/new%20folder" type="application/atom+xml;profile=opds-catalog;kind=acquisition"></link>
           <published>2020-05-25T00:00:00+00:00</published>
           <updated>2020-05-25T00:00:00+00:00</updated>
       </entry>
