@@ -3,6 +3,7 @@ package service_test
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dubyte/dir2opds/internal/service"
+	"github.com/dubyte/dir2opds/opds"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,8 +97,29 @@ func TestHandler(t *testing.T) {
 
 }
 
+func decodeFeed(t *testing.T, body string) opds.Feed {
+	t.Helper()
+	var feed opds.Feed
+	require.NoError(t, xml.Unmarshal([]byte(body), &feed))
+	return feed
+}
+
+func findLinkByHref(t *testing.T, feed opds.Feed, href string) opds.Link {
+	t.Helper()
+	for _, entry := range feed.Entry {
+		for _, link := range entry.Link {
+			if link.Href == href {
+				return link
+			}
+		}
+	}
+	t.Fatalf("link with href %q not found in feed", href)
+	return opds.Link{}
+}
+
 func TestSubsectionLinksOmitTitle(t *testing.T) {
 	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "empty"), 0o755))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "pdf"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "pdf", "book.pdf"), []byte("%PDF-1.4"), 0o644))
 
@@ -104,22 +127,50 @@ func TestSubsectionLinksOmitTitle(t *testing.T) {
 		TrustedRoot:      root,
 		HideCalibreFiles: true,
 		HideDotFiles:     true,
+		EnableSearch:     true,
 	}
 
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	require.NoError(t, s.Handler(w, req))
-	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+	t.Run("navigation and acquisition folder subsection links omit title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, s.Handler(w, req))
+		require.Equal(t, http.StatusOK, w.Result().StatusCode)
 
-	body := w.Body.String()
-	assert.Contains(t, body, `<link rel="subsection" href="/pdf" type="application/atom+xml;profile=opds-catalog;kind=acquisition"></link>`)
-	assert.NotContains(t, body, `title="pdf"`)
+		feed := decodeFeed(t, w.Body.String())
+		emptyLink := findLinkByHref(t, feed, "/empty")
+		assert.Equal(t, "subsection", emptyLink.Rel)
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=navigation", emptyLink.Type)
+		assert.Empty(t, emptyLink.Title)
 
-	w2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodGet, "/pdf", nil)
-	require.NoError(t, s.Handler(w2, req2))
-	require.Equal(t, http.StatusOK, w2.Result().StatusCode)
-	assert.Contains(t, w2.Body.String(), `href="/pdf/book.pdf" type="application/pdf" title="book.pdf"`)
+		pdfLink := findLinkByHref(t, feed, "/pdf")
+		assert.Equal(t, "subsection", pdfLink.Rel)
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=acquisition", pdfLink.Type)
+		assert.Empty(t, pdfLink.Title)
+	})
+
+	t.Run("acquisition link keeps its file-name title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/pdf", nil)
+		require.NoError(t, s.Handler(w, req))
+		require.Equal(t, http.StatusOK, w.Result().StatusCode)
+
+		link := findLinkByHref(t, decodeFeed(t, w.Body.String()), "/pdf/book.pdf")
+		assert.Equal(t, "http://opds-spec.org/acquisition/open-access", link.Rel)
+		assert.Equal(t, "application/pdf", link.Type)
+		assert.Equal(t, "book.pdf", link.Title)
+	})
+
+	t.Run("search result link keeps its file-name title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil)
+		require.NoError(t, s.SearchHandler(w, req))
+		require.Equal(t, http.StatusOK, w.Result().StatusCode)
+
+		link := findLinkByHref(t, decodeFeed(t, w.Body.String()), "/pdf/book.pdf")
+		assert.Equal(t, "http://opds-spec.org/acquisition/open-access", link.Rel)
+		assert.Equal(t, "application/pdf", link.Type)
+		assert.Equal(t, "pdf/book.pdf", link.Title)
+	})
 }
 
 func TestScan(t *testing.T) {
