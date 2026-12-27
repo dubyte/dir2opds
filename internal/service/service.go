@@ -59,6 +59,7 @@ const (
 
 // Mount maps a filesystem root to a URL path prefix. An empty Name serves Root
 // directly at "/"; a non-empty Name serves it under "/<Name>".
+// Root must be a canonical directory path with symlinks already resolved.
 type Mount struct {
 	Name string
 	Root string
@@ -991,7 +992,7 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 			if err != nil {
 				return err
 			}
-			if fileShouldBeIgnored(info.Name(), s.HideCalibreFiles, s.HideDotFiles) {
+			if fp != mount.Root && fileShouldBeIgnored(info.Name(), s.HideCalibreFiles, s.HideDotFiles) {
 				if info.IsDir() {
 					return filepath.SkipDir
 				}
@@ -1351,7 +1352,7 @@ func (s OPDS) makeFeed(catalog *Catalog, req *http.Request) opds.Feed {
 		}
 
 		entryBuilder := opds.EntryBuilder.
-			ID(req.URL.Path + entry.Name).
+			ID(entryPath).
 			Title(title).
 			Published(entry.ModTime.UTC()).
 			Updated(entry.ModTime.UTC()).

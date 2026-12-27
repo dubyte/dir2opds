@@ -159,6 +159,9 @@ Rules and behavior:
   links within the mount prefix.
 - If a path looks like `name=path` (for example a relative directory literally
   named `a=b`), refer to it as `./a=b` or assign an explicit mount name.
+- Previously, repeating `-dir` silently kept only the last value. It now creates
+  multiple mounts, so scripts that append an extra `-dir` should pass a single
+  `-dir` or use explicit mount names.
 
 ### Legacy Behavior (Pre-v1.10.0)
 

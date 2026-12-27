@@ -109,6 +109,7 @@ func main() {
 			slog.Info("trusted root", "mount", mount.Name, "path", mount.Root)
 		}
 	}
+	warnOverlappingMounts(mounts)
 
 	fmt.Println(startValues())
 
@@ -248,11 +249,15 @@ func buildMounts(specs []string) ([]service.Mount, error) {
 			return nil, err
 		}
 		label := spec.label
-		if !spec.named && multiple {
+		derivedLabel := !spec.named && multiple
+		if derivedLabel {
 			label = filepath.Base(root)
 		}
 		if label != "" {
 			if err := validateMountName(label); err != nil {
+				if derivedLabel {
+					return nil, fmt.Errorf("%w; use -dir name=path to choose a mount name", err)
+				}
 				return nil, err
 			}
 			if seen[label] {
@@ -263,6 +268,33 @@ func buildMounts(specs []string) ([]service.Mount, error) {
 		mounts = append(mounts, service.Mount{Name: label, Root: root})
 	}
 	return mounts, nil
+}
+
+func pathWithin(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func mountRootsOverlap(a, b string) bool {
+	return pathWithin(a, b) || pathWithin(b, a)
+}
+
+func warnOverlappingMounts(mounts []service.Mount) {
+	for i := 0; i < len(mounts); i++ {
+		for j := i + 1; j < len(mounts); j++ {
+			if mountRootsOverlap(mounts[i].Root, mounts[j].Root) {
+				slog.Warn("mounts overlap; search may return duplicate results",
+					"mount_a", mounts[i].Name,
+					"mount_b", mounts[j].Name,
+					"path_a", mounts[i].Root,
+					"path_b", mounts[j].Root,
+				)
+			}
+		}
+	}
 }
 
 func parseMimeMap(s string) map[string]string {
