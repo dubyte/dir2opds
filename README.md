@@ -119,7 +119,7 @@ dir2opds -dir /path/to/books -port 8080
 | `-port` | Listen port (default: `8080`) |
 | `-search` | Enable basic filename search |
 | `-show-covers` | Use `cover.*` or `folder.*` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers; `cover` beats `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp` (default: `true`) |
-| `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
+| `-sort` | Sort entries: `name` (natural, case-insensitive), `date`, or `size` (default: `name`) |
 | `-title` | Library name shown in the root feed, OpenSearch, and HTML header (default: `dir2opds` for HTML/OpenSearch, `Catalog in /` for the root feed) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
 
