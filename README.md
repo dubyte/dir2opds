@@ -46,11 +46,11 @@
 
 ### With Docker
 
-Replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired, and replace `./library` with the folder that holds your books:
+Replace `v1.15.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired, and replace `./library` with the folder that holds your books:
 
 ```bash
 docker run -d -p 8080:8080 -v ./library:/books --name dir2opds \
-  ghcr.io/dubyte/dir2opds:v1.14.0
+  ghcr.io/dubyte/dir2opds:v1.15.0
 ```
 
 The container serves `/books` by default, so `-v ./library:/books` maps your host folder into it.
