@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-28
+
 ### Added
 
 - **Environment variable configuration** — every flag can also be set with `DIR2OPDS_<FLAG>` (upper-case flag name, hyphens as underscores). Command-line flags take precedence, empty variables are ignored, and repeatable `-dir` accepts a `PATH`-style list (`:` on Unix, `;` on Windows).
