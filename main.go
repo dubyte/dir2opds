@@ -58,6 +58,7 @@ var (
 	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, cover) from EPUB and PDF files.")
 	enableHTML       = flag.Bool("enable-html", false, "Enable web-friendly HTML view for browsers.")
 	baseURL          = flag.String("url", "", "The base URL used for absolute links in the feed (e.g., https://opds.example.com).")
+	libraryTitle     = flag.String("title", "", "Library name shown in the root feed, OpenSearch, and HTML header.")
 	logFormat        = flag.String("log-format", "json", "Log format: json, text.")
 	pageSize         = flag.Int("page-size", 50, "Number of entries per page (0 for default, max 200).")
 	noPagination     = flag.Bool("no-pagination", false, "Disable pagination and show all entries in a single feed.")
@@ -145,6 +146,7 @@ func main() {
 		ExtractMetadata:  *extractMeta,
 		EnableHTML:       *enableHTML,
 		BaseURL:          *baseURL,
+		Title:            *libraryTitle,
 		PageSize:         *pageSize,
 		NoPagination:     *noPagination,
 	}
