@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dubyte/dir2opds/opds"
 	"golang.org/x/net/html/charset"
@@ -837,9 +839,70 @@ func (s OPDS) sortEntries(entries []CatalogEntry) {
 		})
 	default: // name
 		sort.Slice(entries, func(i, j int) bool {
-			return entries[i].Name < entries[j].Name
+			return naturalLess(entries[i].Name, entries[j].Name)
 		})
 	}
+}
+
+func isASCIIDigit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+// compareNatural compares strings case-insensitively, treating runs of ASCII
+// digits as numbers so that "Vol 2" sorts before "Vol 10". When strings are
+// equal ignoring case and leading zeros, the original strings break the tie so
+// ordering stays deterministic.
+func compareNatural(a, b string) int {
+	ai, bi := 0, 0
+	for ai < len(a) && bi < len(b) {
+		if isASCIIDigit(a[ai]) && isASCIIDigit(b[bi]) {
+			aStart, bStart := ai, bi
+			for ai < len(a) && isASCIIDigit(a[ai]) {
+				ai++
+			}
+			for bi < len(b) && isASCIIDigit(b[bi]) {
+				bi++
+			}
+			aRun, bRun := a[aStart:ai], b[bStart:bi]
+			aNum, bNum := strings.TrimLeft(aRun, "0"), strings.TrimLeft(bRun, "0")
+			if len(aNum) != len(bNum) {
+				if len(aNum) < len(bNum) {
+					return -1
+				}
+				return 1
+			}
+			if aNum != bNum {
+				return strings.Compare(aNum, bNum)
+			}
+			if aRun != bRun {
+				return strings.Compare(aRun, bRun)
+			}
+			continue
+		}
+
+		aRune, aSize := utf8.DecodeRuneInString(a[ai:])
+		bRune, bSize := utf8.DecodeRuneInString(b[bi:])
+		al, bl := unicode.ToLower(aRune), unicode.ToLower(bRune)
+		if al != bl {
+			if al < bl {
+				return -1
+			}
+			return 1
+		}
+		ai += aSize
+		bi += bSize
+	}
+	if ai < len(a) {
+		return 1
+	}
+	if bi < len(b) {
+		return -1
+	}
+	return strings.Compare(a, b)
+}
+
+func naturalLess(a, b string) bool {
+	return compareNatural(a, b) < 0
 }
 
 func isBrowser(r *http.Request) bool {

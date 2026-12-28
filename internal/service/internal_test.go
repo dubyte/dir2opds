@@ -111,6 +111,48 @@ func writeEpubWithOPF(t *testing.T, opf string) string {
 	return path
 }
 
+func TestNaturalSort(t *testing.T) {
+	tests := []struct {
+		name  string
+		a, b  string
+		wantA bool
+	}{
+		{"numbers sort numerically", "Vol 2", "Vol 10", true},
+		{"numbers sort numerically reverse", "Vol 10", "Vol 2", false},
+		{"case insensitive order", "apple", "Banana", true},
+		{"case insensitive order reverse", "Banana", "apple", false},
+		{"uppercase tie breaks before lowercase", "Alpha", "alpha", true},
+		{"leading zero sorts before bare number", "file02", "file2", true},
+		{"natural compares remaining chars", "file2a", "file2b", true},
+		{"shorter prefix first", "chapter", "chapter 1", true},
+		{"unicode case folding", "Äpfel", "ärger", true},
+		{"digits outside both sides fall back to chars", "a100", "b1", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantA, naturalLess(tt.a, tt.b))
+			assert.Equal(t, !tt.wantA, naturalLess(tt.b, tt.a))
+		})
+	}
+
+	t.Run("sortEntries uses natural name sort by default", func(t *testing.T) {
+		entries := []CatalogEntry{
+			{Name: "Vol 10"},
+			{Name: "apple"},
+			{Name: "Vol 2"},
+			{Name: "Banana"},
+		}
+		s := OPDS{}
+		s.sortEntries(entries)
+		got := make([]string, len(entries))
+		for i, entry := range entries {
+			got[i] = entry.Name
+		}
+		assert.Equal(t, []string{"apple", "Banana", "Vol 2", "Vol 10"}, got)
+	})
+}
+
 func TestExtractMetadata(t *testing.T) {
 	t.Run("Extract EPUB", func(t *testing.T) {
 		path := filepath.Join("testdata", "mybook", "mybook.epub")
