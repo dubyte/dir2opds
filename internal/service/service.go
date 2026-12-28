@@ -343,6 +343,7 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 // extractMetadataFunc is a seam for tests that count metadata extraction.
 var extractMetadataFunc = extractMetadata
 
+// populateEntryMetadata fills the metadata fields of one catalog entry.
 func populateEntryMetadata(entry *CatalogEntry, entryPath string) {
 	title, author, coverPath, description, series, seriesIndex, subjects := extractMetadataFunc(entryPath)
 	if title != "" {

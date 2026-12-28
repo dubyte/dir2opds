@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Metadata extraction is limited to the requested page** — directory feeds now sort and paginate using stat-only fields before reading book metadata, so EPUB/FB2/PDF metadata is only extracted for the entries on the requested page. Full feeds (`-no-pagination` and `?complete=true`) still extract metadata for every entry.
+
 ## [1.13.0] - 2026-12-27
 
 ### Added

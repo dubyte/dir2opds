@@ -469,10 +469,14 @@ func TestPagination(t *testing.T) {
 
 func TestScanExtractsMetadataOnlyForRequestedPage(t *testing.T) {
 	root := t.TempDir()
-	for i, name := range []string{"01.epub", "02.epub", "03.epub"} {
-		title := []string{"First", "Second", "Third"}[i]
-		writeEpubWithOPFAt(t, filepath.Join(root, name), `<package><metadata><dc:title>`+title+`</dc:title></metadata></package>`)
+	for _, book := range []struct{ name, title string }{
+		{"01.epub", "First"},
+		{"02.epub", "Second"},
+		{"03.epub", "Third"},
+	} {
+		writeEpubWithOPFAt(t, filepath.Join(root, book.name), `<package><metadata><dc:title>`+book.title+`</dc:title></metadata></package>`)
 	}
+	require.NoError(t, os.Mkdir(filepath.Join(root, "04.epub"), 0o755))
 
 	var extracted []string
 	origExtract := extractMetadataFunc
@@ -480,30 +484,64 @@ func TestScanExtractsMetadataOnlyForRequestedPage(t *testing.T) {
 		extracted = append(extracted, filepath.Base(path))
 		return origExtract(path)
 	}
-	defer func() { extractMetadataFunc = origExtract }()
+	t.Cleanup(func() { extractMetadataFunc = origExtract })
 
 	s := OPDS{TrustedRoot: root, ExtractMetadata: true, PageSize: 2}
 
-	catalog, err := s.Scan(root, "/", 1)
-	require.NoError(t, err)
-	require.Len(t, catalog.Entries, 2)
-	assert.Equal(t, []string{"01.epub", "02.epub"}, extracted, "only page 1 entries should be parsed")
-	assert.Equal(t, "First", catalog.Entries[0].Title)
-	assert.Equal(t, "Second", catalog.Entries[1].Title)
+	t.Run("first page extracts only its entries", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 2)
+		assert.Equal(t, []string{"01.epub", "02.epub"}, extracted)
+		assert.Equal(t, "First", catalog.Entries[0].Title)
+		assert.Equal(t, "Second", catalog.Entries[1].Title)
+	})
 
-	extracted = nil
-	catalog, err = s.Scan(root, "/", 2)
-	require.NoError(t, err)
-	require.Len(t, catalog.Entries, 1)
-	assert.Equal(t, []string{"03.epub"}, extracted, "only page 2 entries should be parsed")
-	assert.Equal(t, "Third", catalog.Entries[0].Title)
+	t.Run("second page extracts only its file entry", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 2)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 2)
+		assert.Equal(t, []string{"03.epub"}, extracted, "directories must not be passed to metadata extraction")
+		assert.Equal(t, "Third", catalog.Entries[0].Title)
+	})
 
-	extracted = nil
-	s.NoPagination = true
-	catalog, err = s.Scan(root, "/", 1)
-	require.NoError(t, err)
-	require.Len(t, catalog.Entries, 3)
-	assert.Equal(t, []string{"01.epub", "02.epub", "03.epub"}, extracted, "unpaginated feeds should parse every entry")
+	t.Run("page beyond total extracts nothing", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 100)
+		require.NoError(t, err)
+		assert.Empty(t, catalog.Entries)
+		assert.Empty(t, extracted)
+	})
+
+	t.Run("unpaginated feed extracts every file", func(t *testing.T) {
+		extracted = nil
+		s := s
+		s.NoPagination = true
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 4)
+		assert.Equal(t, []string{"01.epub", "02.epub", "03.epub"}, extracted)
+	})
+
+	t.Run("metadata is extracted from the sorted page", func(t *testing.T) {
+		extracted = nil
+		dateRoot := t.TempDir()
+		writeEpubWithOPFAt(t, filepath.Join(dateRoot, "old.epub"), `<package><metadata><dc:title>Old</dc:title></metadata></package>`)
+		writeEpubWithOPFAt(t, filepath.Join(dateRoot, "new.epub"), `<package><metadata><dc:title>New</dc:title></metadata></package>`)
+		oldTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		newTime := oldTime.Add(24 * time.Hour)
+		require.NoError(t, os.Chtimes(filepath.Join(dateRoot, "old.epub"), oldTime, oldTime))
+		require.NoError(t, os.Chtimes(filepath.Join(dateRoot, "new.epub"), newTime, newTime))
+
+		ss := OPDS{TrustedRoot: dateRoot, ExtractMetadata: true, PageSize: 1, SortBy: "date"}
+		catalog, err := ss.Scan(dateRoot, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 1)
+		assert.Equal(t, []string{"new.epub"}, extracted)
+		assert.Equal(t, "New", catalog.Entries[0].Title)
+	})
 }
 
 func TestBuildPageURL(t *testing.T) {
