@@ -844,16 +844,19 @@ func (s OPDS) sortEntries(entries []CatalogEntry) {
 	}
 }
 
+// isASCIIDigit reports whether b is an ASCII decimal digit.
 func isASCIIDigit(b byte) bool {
 	return b >= '0' && b <= '9'
 }
 
-// compareNatural compares strings case-insensitively, treating runs of ASCII
-// digits as numbers so that "Vol 2" sorts before "Vol 10". When strings are
-// equal ignoring case and leading zeros, the original strings break the tie so
-// ordering stays deterministic.
+// compareNatural compares strings case-insensitively using Unicode
+// lowercasing (not full case folding) and treats runs of ASCII digits as
+// numbers, so "Vol 2" sorts before "Vol 10". Leading-zero padding and original
+// case only break ties after the rest of the name compares equal, keeping the
+// ordering deterministic.
 func compareNatural(a, b string) int {
 	ai, bi := 0, 0
+	paddingCmp := 0
 	for ai < len(a) && bi < len(b) {
 		if isASCIIDigit(a[ai]) && isASCIIDigit(b[bi]) {
 			aStart, bStart := ai, bi
@@ -874,8 +877,8 @@ func compareNatural(a, b string) int {
 			if aNum != bNum {
 				return strings.Compare(aNum, bNum)
 			}
-			if aRun != bRun {
-				return strings.Compare(aRun, bRun)
+			if paddingCmp == 0 && aRun != bRun {
+				paddingCmp = strings.Compare(aRun, bRun)
 			}
 			continue
 		}
@@ -898,9 +901,13 @@ func compareNatural(a, b string) int {
 	if bi < len(b) {
 		return -1
 	}
+	if paddingCmp != 0 {
+		return paddingCmp
+	}
 	return strings.Compare(a, b)
 }
 
+// naturalLess reports whether a sorts before b under natural name ordering.
 func naturalLess(a, b string) bool {
 	return compareNatural(a, b) < 0
 }

@@ -119,7 +119,7 @@ dir2opds -dir /path/to/books -port 8080
 | `-port` | Listen port (default: `8080`) |
 | `-search` | Enable basic filename search |
 | `-show-covers` | Use `cover.jpg` or `folder.jpg` as catalog covers (default: `true`) |
-| `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
+| `-sort` | Sort entries: `name` (natural, case-insensitive), `date`, or `size` (default: `name`) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
 
 ### Serving multiple directories (named mounts)
