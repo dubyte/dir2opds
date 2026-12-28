@@ -10,11 +10,11 @@
 
 ## Table of contents
 
-- [Start here: how folders become your library](#start-here-how-folders-become-your-library)
-- [Quick start](#quick-start)
 - [What is OPDS?](#what-is-opds)
 - [Who is it for?](#who-is-it-for)
 - [Features](#features)
+- [Quick start](#quick-start)
+- [Organizing your folders](#organizing-your-folders)
 - [Installation](#installation)
 - [Usage](#usage)
 - [Caching](#caching)
@@ -25,62 +25,6 @@
 - [Contributing](#contributing)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
-
----
-
-## Start here: how folders become your library
-
-dir2opds turns folders into either a **menu** or a **book list** for your reader. Keeping those two kinds of folders separate avoids most browsing surprises.
-
-> [!IMPORTANT]
-> **Keep subfolders and book files in separate folders.** A folder should contain **either only subfolders** (a category or menu) **or only book files** (a shelf or book list), not both.
-
-OPDS distinguishes navigation folders (folders that contain other folders) from book lists (folders that contain book files). If a folder contains both, dir2opds treats it as a book list. The subfolder may still appear as a link, but some OPDS readers will show the folder as a book list instead of letting you browse into it.
-
-**Good layout:**
-
-```text
-library/
-├── novels/
-│   ├── Author A/
-│   │   └── first-novel.epub
-│   └── Author B/
-│       └── second-novel.epub
-└── guides/
-    └── user-guide.pdf
-```
-
-**Avoid mixing books and subfolders in the same folder:**
-
-```text
-library/
-├── loose-novel.epub   <-- book file mixed with a subfolder
-└── guides/
-    └── user-guide.pdf
-```
-
-If you already have mixed folders, move the loose files into a subfolder such as `unsorted/` or `novels/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
-
-Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and content-based names like `novels`, `manuals`, or `comics` are supported—you do not need to group folders by file format.
-
----
-
-## Quick start
-
-Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
-
-```bash
-docker run -d -p 8080:8080 -v ./library:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
-```
-
-Then open `http://localhost:8080` in an OPDS client or browser.
-
-**Using Go:**
-
-```bash
-go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/library -port 8080
-```
 
 ---
 
@@ -113,6 +57,65 @@ dir2opds is ideal for anyone who wants a **self-hosted digital library** without
 - **Multiple formats** — EPUB, PDF, MOBI, AZW3, and more via configurable MIME types
 - **Lightweight** — Single binary; ideal for self-hosted setups, headless servers, and containers
 - **Calibre alternative** — Simple, database-free approach to serving ebooks
+
+---
+
+## Quick start
+
+Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
+
+```bash
+docker run -d -p 8080:8080 -v ./library:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
+```
+
+Then open `http://localhost:8080` in an OPDS client or browser.
+
+**Using Go:**
+
+```bash
+go install github.com/dubyte/dir2opds@latest
+dir2opds -dir /path/to/library -port 8080
+```
+
+For folder layout tips and examples, see [Organizing your folders](#organizing-your-folders).
+
+---
+
+## Organizing your folders
+
+A quick guide to how dir2opds turns your folder structure into menus and book lists for your reader.
+
+**Keep subfolders and book files in separate folders.** A folder should contain **either only subfolders** (a category or menu) **or only book files** (a shelf or book list), not both.
+
+OPDS distinguishes navigation folders (folders that contain other folders) from book lists (folders that contain book files). If a folder contains both, dir2opds treats it as a book list. The subfolder may still appear as a link, but some OPDS readers will show the folder as a book list instead of letting you browse into it.
+
+**Good layout:**
+
+```text
+library/
+├── novels/
+│   ├── Author A/
+│   │   └── first-novel.epub
+│   └── Author B/
+│       └── second-novel.epub
+└── guides/
+    └── user-guide.pdf
+```
+
+**Avoid mixing books and subfolders in the same folder:**
+
+```text
+library/
+├── loose-novel.epub   <-- book file mixed with a subfolder
+└── guides/
+    └── user-guide.pdf
+```
+
+If you already have mixed folders, move the loose files into a subfolder such as `unsorted/` or `novels/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
+
+Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and content-based names like `novels`, `manuals`, or `comics` are supported—you do not need to group folders by file format.
+
+---
 
 ## Installation
 
@@ -383,7 +386,7 @@ GET /novels?page=1       # Page 1 of /novels
 
 ### Mixed folders
 
-A folder containing both book files and subfolders is treated as a book list. The subfolder remains available as a link, but some OPDS readers may not display it as a browsable folder. Keep books and subfolders in separate folders; see [Start here: how folders become your library](#start-here-how-folders-become-your-library).
+A folder containing both book files and subfolders is treated as a book list. The subfolder remains available as a link, but some OPDS readers may not display it as a browsable folder. Keep books and subfolders in separate folders; see [Organizing your folders](#organizing-your-folders).
 
 ### Preserved timestamps
 
