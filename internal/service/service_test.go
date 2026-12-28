@@ -488,7 +488,7 @@ var feed = `<?xml version="1.0" encoding="UTF-8"?>
 
 var acquisitionFeed = `<?xml version="1.0" encoding="UTF-8"?>
   <feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/">
-      <title>Catalog in /mybook</title>
+      <title>mybook</title>
       <id>/mybook</id>
       <link rel="start" href="/" type="application/atom+xml;profile=opds-catalog;kind=navigation"></link>
       <link rel="self" href="/mybook" type="application/atom+xml;profile=opds-catalog;kind=acquisition"></link>
@@ -772,6 +772,149 @@ func TestLastModifiedFloorsAtProcessStart(t *testing.T) {
 
 	assert.Equal(t, processStart.Format(http.TimeFormat), resp.Header.Get("Last-Modified"))
 	assert.Contains(t, string(body), "<updated>2025-01-01T00:00:00+00:00</updated>")
+}
+
+func TestLibraryTitle(t *testing.T) {
+	s := service.OPDS{
+		TrustedRoot:      "testdata",
+		HideCalibreFiles: true,
+		HideDotFiles:     true,
+		EnableHTML:       true,
+		EnableSearch:     true,
+		Title:            "My & Library",
+		NoCache:          true,
+	}
+
+	t.Run("root feed uses library title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, s.Handler(w, req))
+		body := w.Body.String()
+		assert.Contains(t, body, "<title>My &amp; Library</title>")
+		assert.NotContains(t, body, "Catalog in /")
+	})
+
+	t.Run("subfolder feed uses folder name", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/mybook", nil)
+		require.NoError(t, s.Handler(w, req))
+		body := w.Body.String()
+		assert.Contains(t, body, "<title>mybook</title>")
+		assert.NotContains(t, body, "Catalog in /mybook")
+	})
+
+	t.Run("OpenSearch uses escaped library title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/opensearch.xml", nil)
+		s.OpenSearchHandler(w, req)
+		body := w.Body.String()
+		assert.Contains(t, body, "<ShortName>My &amp; Library</ShortName>")
+		assert.Contains(t, body, "<Description>Search books in My &amp; Library</Description>")
+	})
+
+	t.Run("HTML header and title use library title", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, s.Handler(w, req))
+		body := w.Body.String()
+		assert.Contains(t, body, "<h1>My &amp; Library</h1>")
+		assert.Contains(t, body, "<title>My &amp; Library</title>")
+		assert.NotContains(t, body, "My &amp; Library - My &amp; Library")
+
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, "/mybook", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, s.Handler(w, req))
+		body = w.Body.String()
+		assert.Contains(t, body, "<h1>My &amp; Library</h1>")
+		assert.Contains(t, body, "<title>mybook - My &amp; Library</title>")
+	})
+
+	t.Run("whitespace-only title falls back to defaults", func(t *testing.T) {
+		s := service.OPDS{TrustedRoot: "testdata", HideCalibreFiles: true, HideDotFiles: true, EnableHTML: true, EnableSearch: true, Title: "   ", NoCache: true}
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, s.Handler(w, req))
+		assert.Contains(t, w.Body.String(), "<title>Catalog in /</title>")
+
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", "text/html")
+		require.NoError(t, s.Handler(w, req))
+		body := w.Body.String()
+		assert.Contains(t, body, "<h1>dir2opds</h1>")
+		assert.Contains(t, body, "<title>Catalog in / - dir2opds</title>")
+
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, "/opensearch.xml", nil)
+		s.OpenSearchHandler(w, req)
+		body = w.Body.String()
+		assert.Contains(t, body, "<ShortName>dir2opds</ShortName>")
+		assert.Contains(t, body, "<Description>Search books in dir2opds</Description>")
+	})
+
+	t.Run("long library title is truncated for OpenSearch ShortName", func(t *testing.T) {
+		s := service.OPDS{Title: "A Very Long Library Name"}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/opensearch.xml", nil)
+		s.OpenSearchHandler(w, req)
+		body := w.Body.String()
+		assert.Contains(t, body, "<ShortName>A Very Long Libr</ShortName>")
+		assert.Contains(t, body, "<Description>Search books in A Very Long Library Name</Description>")
+	})
+
+	t.Run("OpenSearch escapes base URL ampersands", func(t *testing.T) {
+		s := service.OPDS{Title: "Library", BaseURL: "https://opds.example.com/?x=1&y=2"}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/opensearch.xml", nil)
+		s.OpenSearchHandler(w, req)
+		body := w.Body.String()
+		assert.Contains(t, body, `template="https://opds.example.com/?x=1&amp;y=2/search?q={searchTerms}"`)
+		assert.NotContains(t, body, "x=1&y=2")
+	})
+
+	t.Run("named mounts use library title at root and mount name below", func(t *testing.T) {
+		base := t.TempDir()
+		books := filepath.Join(base, "books")
+		comics := filepath.Join(base, "comics")
+		require.NoError(t, os.MkdirAll(books, 0o755))
+		require.NoError(t, os.MkdirAll(comics, 0o755))
+		s := service.OPDS{
+			Mounts: []service.Mount{
+				{Name: "books", Root: books},
+				{Name: "comics", Root: comics},
+			},
+			HideCalibreFiles: true,
+			HideDotFiles:     true,
+			Title:            "Mount Library",
+			NoCache:          true,
+		}
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, s.Handler(w, req))
+		assert.Contains(t, w.Body.String(), "<title>Mount Library</title>")
+
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, "/comics", nil)
+		require.NoError(t, s.Handler(w, req))
+		assert.Contains(t, w.Body.String(), "<title>comics</title>")
+	})
+
+	t.Run("nested folder feed uses its folder name", func(t *testing.T) {
+		root := t.TempDir()
+		nested := filepath.Join(root, "a", "b")
+		require.NoError(t, os.MkdirAll(nested, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(nested, "book.txt"), []byte("x"), 0o644))
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, Title: "Library", NoCache: true}
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/a/b", nil)
+		require.NoError(t, s.Handler(w, req))
+		assert.Contains(t, w.Body.String(), "<title>b</title>")
+	})
 }
 
 func TestSearchFeedHasNoLastModified(t *testing.T) {

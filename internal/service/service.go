@@ -79,6 +79,7 @@ type OPDS struct {
 	ExtractMetadata  bool
 	EnableHTML       bool
 	BaseURL          string
+	Title            string
 	PageSize         int
 	NoPagination     bool
 }
@@ -287,7 +288,7 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 
 	catalog := &Catalog{
 		ID:      urlPath,
-		Title:   "Catalog in " + urlPath,
+		Title:   s.feedTitle(urlPath),
 		Type:    getPathType(fPath),
 		ModTime: dirInfo.ModTime(),
 	}
@@ -427,10 +428,41 @@ func (s OPDS) resolveMount(urlPath string) (Mount, string, bool) {
 	return Mount{}, "", false
 }
 
+// rootTitle returns the configured library title, or the legacy root title
+// when no title is configured.
+func (s OPDS) rootTitle() string {
+	if title := strings.TrimSpace(s.Title); title != "" {
+		return title
+	}
+	return "Catalog in /"
+}
+
+// feedTitle returns the library name for the root feed and the folder name
+// for subfolder feeds.
+func (s OPDS) feedTitle(urlPath string) string {
+	trimmed := strings.TrimSuffix(urlPath, "/")
+	if trimmed == "" {
+		return s.rootTitle()
+	}
+	if name := path.Base(trimmed); name != "." && name != "/" {
+		return name
+	}
+	return s.rootTitle()
+}
+
+// libraryTitle returns the configured library title, or the dir2opds name for
+// HTML and OpenSearch output when no title is configured.
+func (s OPDS) libraryTitle() string {
+	if title := strings.TrimSpace(s.Title); title != "" {
+		return title
+	}
+	return "dir2opds"
+}
+
 func (s OPDS) scanMountRoot(page int) (*Catalog, error) {
 	catalog := &Catalog{
 		ID:    "/",
-		Title: "Catalog in /",
+		Title: s.rootTitle(),
 		Type:  pathTypeDirOfDirs,
 	}
 
@@ -1075,16 +1107,34 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 // OpenSearchHandler serves the OpenSearch description document
 func (s OPDS) OpenSearchHandler(w http.ResponseWriter, req *http.Request) {
 	searchURL := s.joinURL("/search?q={searchTerms}")
+	name := s.libraryTitle()
+	shortName := truncateRunes(name, 16)
 	xmlStr := `<?xml version="1.0" encoding="UTF-8"?>
 <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
-  <ShortName>dir2opds</ShortName>
-  <Description>Search books in dir2opds</Description>
+  <ShortName>` + escapeXML(shortName) + `</ShortName>
+  <Description>Search books in ` + escapeXML(name) + `</Description>
   <InputEncoding>UTF-8</InputEncoding>
   <OutputEncoding>UTF-8</OutputEncoding>
-  <Url type="application/atom+xml;profile=opds-catalog;kind=acquisition" template="` + searchURL + `"/>
+  <Url type="application/atom+xml;profile=opds-catalog;kind=acquisition" template="` + escapeXML(searchURL) + `"/>
 </OpenSearchDescription>`
 	w.Header().Set("Content-Type", "application/opensearchdescription+xml")
 	w.Write([]byte(xmlStr))
+}
+
+// truncateRunes limits value to at most limit Unicode code points.
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return strings.TrimSpace(string(runes[:limit]))
+}
+
+// escapeXML escapes value for use in XML text or attribute values.
+func escapeXML(value string) string {
+	var b bytes.Buffer
+	_ = xml.EscapeText(&b, []byte(value))
+	return b.String()
 }
 
 func (s OPDS) joinURL(p string) string {
