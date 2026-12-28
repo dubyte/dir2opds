@@ -18,13 +18,19 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 	"unicode"
 
 	"github.com/dubyte/dir2opds/internal/service"
@@ -159,10 +165,75 @@ func main() {
 		httpHandler = service.GzipMiddleware(httpHandler)
 	}
 
-	if err := http.ListenAndServe(*host+":"+*port, httpHandler); err != nil {
+	listener, err := net.Listen("tcp", *host+":"+*port)
+	if err != nil {
+		slog.Error("server listen failed", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// Restore default signal handling once shutdown begins so a second signal
+	// terminates immediately instead of waiting for the shutdown timeout.
+	stopAfterShutdown := context.AfterFunc(ctx, stop)
+	defer stopAfterShutdown()
+
+	if err := serve(ctx, listener, httpHandler); err != nil {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 120 * time.Second
+)
+
+// shutdownTimeout is a variable so tests can shorten it. It stays below
+// Docker's default 10s stop grace period so containers can exit cleanly.
+var shutdownTimeout = 8 * time.Second
+
+// newHTTPServer returns the server used by main. WriteTimeout is intentionally
+// left unset so slow clients can still download large books; requests are
+// GET/HEAD only, so ReadHeaderTimeout covers slow-header attacks without a
+// body ReadTimeout, and the default 1 MB MaxHeaderBytes is sufficient.
+func newHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
+// serve runs the HTTP server until the context is cancelled, then shuts down
+// gracefully so in-flight requests can finish.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	srv := newHTTPServer(handler)
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(listener) }()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down server")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		slog.Warn("graceful shutdown timed out; closing active connections", "error", shutdownErr)
+		_ = srv.Close()
+	}
+	err := <-errCh
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 type dirSpec struct {

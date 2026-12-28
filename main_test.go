@@ -2,13 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dubyte/dir2opds/internal/service"
 	"github.com/stretchr/testify/assert"
@@ -189,6 +194,151 @@ func TestMountRootsOverlap(t *testing.T) {
 	assert.True(t, mountRootsOverlap(nested, books))
 	assert.False(t, mountRootsOverlap(books, other))
 	assert.False(t, mountRootsOverlap(filepath.Join(base, "book"), books))
+}
+
+func TestNewHTTPServer(t *testing.T) {
+	handler := http.NewServeMux()
+	srv := newHTTPServer(handler)
+
+	assert.Equal(t, handler, srv.Handler)
+	assert.Equal(t, readHeaderTimeout, srv.ReadHeaderTimeout)
+	assert.Equal(t, idleTimeout, srv.IdleTimeout)
+	assert.Zero(t, srv.ReadTimeout, "requests are GET/HEAD only; ReadHeaderTimeout is enough")
+	assert.Zero(t, srv.WriteTimeout, "large downloads must not be cut off by a write timeout")
+}
+
+type clientResponse struct {
+	body string
+	err  error
+}
+
+func getAsync(client *http.Client, url string) <-chan clientResponse {
+	respCh := make(chan clientResponse, 1)
+	go func() {
+		resp, err := client.Get(url)
+		if err != nil {
+			respCh <- clientResponse{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		respCh <- clientResponse{body: string(body), err: err}
+	}()
+	return respCh
+}
+
+func TestServeGracefulShutdown(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseHandler)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		_, _ = w.Write([]byte("done"))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, handler) }()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	respCh := getAsync(client, "http://"+listener.Addr().String())
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request did not reach handler")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		t.Fatalf("serve returned before in-flight request finished: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	releaseHandler()
+
+	resp := <-respCh
+	require.NoError(t, resp.err)
+	assert.Equal(t, "done", resp.body)
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not return after in-flight request finished")
+	}
+
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), 100*time.Millisecond)
+	if err == nil {
+		_ = conn.Close()
+	}
+	assert.Error(t, err, "listener should be closed after shutdown")
+}
+
+func TestServeShutdownTimeout(t *testing.T) {
+	origTimeout := shutdownTimeout
+	shutdownTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { shutdownTimeout = origTimeout })
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseHandler)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		_, _ = w.Write([]byte("late"))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, handler) }()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	respCh := getAsync(client, "http://"+listener.Addr().String())
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request did not reach handler")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err, "forced close after a signal is an expected shutdown, not a server error")
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not return after shutdown timeout")
+	}
+
+	select {
+	case <-respCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("client request did not finish after forced close")
+	}
+}
+
+func TestServeReturnsListenerError(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, listener.Close())
+
+	err = serve(context.Background(), listener, http.NewServeMux())
+	require.Error(t, err)
+	assert.False(t, errors.Is(err, http.ErrServerClosed))
 }
 
 func Test_absoluteCanonicalPath(t *testing.T) {
