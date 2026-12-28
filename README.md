@@ -41,27 +41,27 @@ OPDS distinguishes navigation folders (folders that contain other folders) from 
 
 ```text
 library/
-├── ebooks/
+├── novels/
 │   ├── Author A/
-│   │   └── book.epub
+│   │   └── first-novel.epub
 │   └── Author B/
-│       └── another.epub
-└── pdfs/
-    └── manual.pdf
+│       └── second-novel.epub
+└── guides/
+    └── user-guide.pdf
 ```
 
 **Avoid mixing books and subfolders in the same folder:**
 
 ```text
 library/
-├── loose-book.epub   <-- book file mixed with a subfolder
-└── pdfs/
-    └── manual.pdf
+├── loose-novel.epub   <-- book file mixed with a subfolder
+└── guides/
+    └── user-guide.pdf
 ```
 
-If you already have mixed folders, move the loose books into a subfolder such as `books/` or `unsorted/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
+If you already have mixed folders, move the loose files into a subfolder such as `unsorted/` or `novels/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
 
-Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and names such as `pdf` are supported.
+Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and content-based names like `novels`, `manuals`, or `comics` are supported—you do not need to group folders by file format.
 
 ---
 
@@ -70,7 +70,7 @@ Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are
 Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
 
 ```bash
-docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
+docker run -d -p 8080:8080 -v ./library:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
 ```
 
 Then open `http://localhost:8080` in an OPDS client or browser.
@@ -79,7 +79,7 @@ Then open `http://localhost:8080` in an OPDS client or browser.
 
 ```bash
 go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/books -port 8080
+dir2opds -dir /path/to/library -port 8080
 ```
 
 ---
@@ -131,7 +131,7 @@ For other installation methods (Docker, Podman, pre-built binaries, etc.), see [
 Default: serve `./books` on `http://0.0.0.0:8080`.
 
 ```bash
-dir2opds -dir /path/to/books -port 8080
+dir2opds -dir /path/to/library -port 8080
 ```
 
 ### Common tasks
@@ -139,12 +139,12 @@ dir2opds -dir /path/to/books -port 8080
 - **Serve more than one folder:** repeat `-dir`:
 
   ```bash
-  dir2opds -dir /srv/books -dir /srv/pdfs
+  dir2opds -dir /srv/novels -dir /srv/comics
   ```
 
-  Use `name=path` to choose the URL name: `dir2opds -dir books=/srv/books -dir comics=/srv/comics`.
+  Use `name=path` to choose the URL name: `dir2opds -dir novels=/srv/novels -dir comics=/srv/comics`.
   See [Serving multiple directories (named mounts)](#serving-multiple-directories-named-mounts).
-- **Name your library:** `dir2opds -dir /books -title "My Library"`.
+- **Name your library:** `dir2opds -dir /srv/library -title "My Library"`.
 - **Add folder covers:** place `cover.jpg` or `folder.jpg` in a folder. `.jpeg`, `.png`, and `.webp` also work, and names are case-insensitive.
 - **Enable search:** add `-search`.
 - **Browse in a web browser:** add `-enable-html`.
@@ -156,7 +156,7 @@ dir2opds -dir /path/to/books -port 8080
 |------|-------------|
 | `-hide-calibre-files` | Hide files stored by Calibre (default: `true`). The old `-calibre` flag still works but will show a deprecation warning. |
 | `-debug` | Log requests |
-| `-dir` | Directory with books (default: `./books`). Repeat to serve multiple directories; use `name=path` for a named mount. |
+| `-dir` | Directory to serve (default: `./books`). Repeat to serve multiple directories; use `name=path` for a named mount. |
 | `-enable-cache` | Enable ETag/Last-Modified headers for conditional requests (bandwidth optimization) |
 | `-enable-html` | Enable web-friendly HTML view for browsers |
 | `-extract-metadata` | Extract title/author/description/series/subjects from EPUB, title/author from PDF, and covers from EPUB (default: `true`) |
@@ -185,14 +185,14 @@ ignored.
 
 ```bash
 DIR2OPDS_PORT=8081 DIR2OPDS_SORT=date DIR2OPDS_PAGE_SIZE=100 \
-  dir2opds -dir /books
+  dir2opds -dir /srv/library
 ```
 
 `DIR2OPDS_DIR` accepts a list separated by `:` on Unix and `;` on Windows (the
 same separator as `PATH`), so named mounts also work from the environment:
 
 ```bash
-DIR2OPDS_DIR=books=/srv/books:comics=/srv/comics dir2opds
+DIR2OPDS_DIR=novels=/srv/novels:comics=/srv/comics dir2opds
 ```
 
 On Unix, a directory path containing `:` cannot be passed through `DIR2OPDS_DIR`;
@@ -210,14 +210,14 @@ When you pass more than one `-dir`, or when you name a mount with
 and `/` becomes a navigation feed listing the mounts:
 
 ```bash
-# Two unaliased directories: mounted at /books and /pdfs
-dir2opds -dir /srv/books -dir /srv/pdfs
+# Two unaliased directories: mounted at /novels and /comics
+dir2opds -dir /srv/novels -dir /srv/comics
 
 # Explicit mount names (useful when basenames collide or are reserved)
-dir2opds -dir books=/srv/library/books -dir comics=/srv/comics
+dir2opds -dir novels=/srv/library/novels -dir comics=/srv/comics
 
-# A single named mount: mounted at /books, with / listing it
-dir2opds -dir books=/srv/books
+# A single named mount: mounted at /novels, with / listing it
+dir2opds -dir novels=/srv/novels
 ```
 
 Rules and behavior:
@@ -231,7 +231,7 @@ Rules and behavior:
 - Each mount has its own trusted filesystem root. Path traversal and symlink
   checks are performed against the selected mount's root.
 - `-search` searches every mount; results and cover links include the mount
-  prefix (e.g. `/books/book.epub`).
+  prefix (e.g. `/novels/first-novel.epub`).
 - The optional HTML view lists mounts on the home page and keeps navigation
   links within the mount prefix.
 - If a path looks like `name=path` (for example a relative directory literally
@@ -245,13 +245,13 @@ Rules and behavior:
 If you need the old behavior where all files are shown and no metadata is extracted:
 
 ```bash
-dir2opds -dir /path/to/books -hide-calibre-files=false -hide-dot-files=false -extract-metadata=false -show-covers=false
+dir2opds -dir /path/to/library -hide-calibre-files=false -hide-dot-files=false -extract-metadata=false -show-covers=false
 ```
 
 For public servers, also set the base URL:
 
 ```bash
-dir2opds -dir /path/to/books -url https://opds.example.com
+dir2opds -dir /path/to/library -url https://opds.example.com
 ```
 
 ---
@@ -271,7 +271,7 @@ Forces clients to always fetch fresh data from the server and suppresses `Last-M
 - Forcing full refetches on every request
 
 ```bash
-dir2opds -dir /books -no-cache
+dir2opds -dir /path/to/library -no-cache
 ```
 
 This adds the following headers to responses and omits cache validators:
@@ -288,7 +288,7 @@ Adds weak `ETag` headers and evaluates conditional requests (`If-None-Match` and
 - Mobile clients on metered connections
 
 ```bash
-dir2opds -dir /books -enable-cache
+dir2opds -dir /path/to/library -enable-cache
 ```
 
 This adds the following headers to catalog responses:
@@ -327,16 +327,16 @@ For large libraries, dir2opds paginates catalog feeds to improve performance and
 
 ```bash
 # Default: 50 entries per page
-dir2opds -dir /books
+dir2opds -dir /path/to/library
 
 # Custom page size: 100 entries per page
-dir2opds -dir /books -page-size 100
+dir2opds -dir /path/to/library -page-size 100
 
 # Maximum page size: 200 entries
-dir2opds -dir /books -page-size 200
+dir2opds -dir /path/to/library -page-size 200
 
 # Disable pagination: show all entries
-dir2opds -dir /books -no-pagination
+dir2opds -dir /path/to/library -no-pagination
 ```
 
 ### Disabling Pagination
@@ -344,7 +344,7 @@ dir2opds -dir /books -no-pagination
 For small libraries or when using clients that work better with complete feeds, you can disable pagination entirely:
 
 ```bash
-dir2opds -dir /books -no-pagination
+dir2opds -dir /path/to/library -no-pagination
 ```
 
 When `-no-pagination` is set:
@@ -374,7 +374,7 @@ Clients can navigate pages directly:
 ```
 GET /                    # Page 1 (default)
 GET /?page=2             # Page 2
-GET /mybook?page=1       # Page 1 of /mybook
+GET /novels?page=1       # Page 1 of /novels
 ```
 
 ---
