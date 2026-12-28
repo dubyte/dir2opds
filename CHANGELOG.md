@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **HTTP server timeouts and graceful shutdown** — the server now sets `ReadHeaderTimeout` (10s) and `IdleTimeout` (120s) while leaving `WriteTimeout` unset for large downloads, and handles SIGINT/SIGTERM by letting in-flight requests finish for up to 8s before closing active connections. This also lets `docker stop` and systemd stop the scratch container cleanly instead of reporting failures.
+
 ## [1.13.0] - 2026-12-27
 
 ### Added

@@ -179,6 +179,10 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Restore default signal handling once shutdown begins so a second signal
+	// terminates immediately instead of waiting for the shutdown timeout.
+	stopAfterShutdown := context.AfterFunc(ctx, stop)
+	defer stopAfterShutdown()
 
 	if err := serve(ctx, listener, httpHandler); err != nil {
 		slog.Error("server failed", "error", err)
@@ -189,11 +193,16 @@ func main() {
 const (
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 120 * time.Second
-	shutdownTimeout   = 10 * time.Second
 )
 
+// shutdownTimeout is a variable so tests can shorten it. It stays below
+// Docker's default 10s stop grace period so containers can exit cleanly.
+var shutdownTimeout = 8 * time.Second
+
 // newHTTPServer returns the server used by main. WriteTimeout is intentionally
-// left unset so slow clients can still download large books.
+// left unset so slow clients can still download large books; requests are
+// GET/HEAD only, so ReadHeaderTimeout covers slow-header attacks without a
+// body ReadTimeout, and the default 1 MB MaxHeaderBytes is sufficient.
 func newHTTPServer(handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           handler,
@@ -223,13 +232,10 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 	defer cancel()
 	shutdownErr := srv.Shutdown(shutdownCtx)
 	if shutdownErr != nil {
-		slog.Error("graceful shutdown failed", "error", shutdownErr)
+		slog.Warn("graceful shutdown timed out; closing active connections", "error", shutdownErr)
 		_ = srv.Close()
 	}
 	err := <-errCh
-	if shutdownErr != nil {
-		return shutdownErr
-	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
