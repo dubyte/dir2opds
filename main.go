@@ -58,12 +58,13 @@ var (
 	enableCache      = flag.Bool("enable-cache", false, "Enable ETag and Last-Modified headers for conditional requests.")
 	gzip             = flag.Bool("gzip", false, "Enable gzip compression for responses.")
 	sortBy           = flag.String("sort", "name", "Sort entries by: name, date, size.")
-	showCovers       = flag.Bool("show-covers", true, "Show cover.jpg or folder.jpg as catalog cover.")
+	showCovers       = flag.Bool("show-covers", true, "Show cover/folder images (.jpg, .jpeg, .png, .webp) as catalog cover.")
 	mimeMapStr       = flag.String("mime-map", "", "Custom mime types (e.g., '.mobi:application/x-mobipocket-ebook,.azw3:application/vnd.amazon.ebook')")
 	searchEnable     = flag.Bool("search", false, "Enable basic filename search.")
 	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, cover) from EPUB and PDF files.")
 	enableHTML       = flag.Bool("enable-html", false, "Enable web-friendly HTML view for browsers.")
 	baseURL          = flag.String("url", "", "The base URL used for absolute links in the feed (e.g., https://opds.example.com).")
+	libraryTitle     = flag.String("title", "", "Library name shown in the root feed, OpenSearch, and HTML header.")
 	logFormat        = flag.String("log-format", "json", "Log format: json, text.")
 	pageSize         = flag.Int("page-size", 50, "Number of entries per page (0 for default, max 200).")
 	noPagination     = flag.Bool("no-pagination", false, "Disable pagination and show all entries in a single feed.")
@@ -79,6 +80,12 @@ func init() {
 func main() {
 
 	flag.Parse()
+	cliFlags := visitedFlagNames(flag.CommandLine)
+	if err := applyEnvFlags(flag.CommandLine, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(2)
+	}
+	allFlags := visitedFlagNames(flag.CommandLine)
 
 	var level slog.Level
 	if *debug {
@@ -119,23 +126,9 @@ func main() {
 
 	fmt.Println(startValues())
 
-	hideCalibre := *hideCalibreFiles
-	calibreExplicit := false
-	hideCalibreExplicit := false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "calibre":
-			calibreExplicit = true
-		case "hide-calibre-files":
-			hideCalibreExplicit = true
-		}
-	})
-
-	if hideCalibreExplicit {
-		hideCalibre = *hideCalibreFiles
-	} else if calibreExplicit {
-		fmt.Fprintf(os.Stderr, "Warning: -calibre will be deprecated in a future version, use -hide-calibre-files instead\n")
-		hideCalibre = *calibre
+	hideCalibre, calibreDeprecated := resolveHideCalibre(cliFlags, allFlags, *hideCalibreFiles, *calibre)
+	if calibreDeprecated {
+		fmt.Fprintf(os.Stderr, "Warning: -calibre (or DIR2OPDS_CALIBRE) will be deprecated in a future version, use -hide-calibre-files (or DIR2OPDS_HIDE_CALIBRE_FILES) instead\n")
 	}
 
 	s := service.OPDS{
@@ -151,6 +144,7 @@ func main() {
 		ExtractMetadata:  *extractMeta,
 		EnableHTML:       *enableHTML,
 		BaseURL:          *baseURL,
+		Title:            *libraryTitle,
 		PageSize:         *pageSize,
 		NoPagination:     *noPagination,
 	}
