@@ -73,6 +73,10 @@ func init() {
 func main() {
 
 	flag.Parse()
+	if err := applyEnvFlags(flag.CommandLine, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(2)
+	}
 
 	var level slog.Level
 	if *debug {
