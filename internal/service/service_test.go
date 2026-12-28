@@ -222,11 +222,12 @@ func TestFlexibleFolderCovers(t *testing.T) {
 	tests := []struct {
 		name  string
 		cover string
+		mime  string
 	}{
-		{"lowercase jpg", "cover.jpg"},
-		{"lowercase jpeg", "folder.jpeg"},
-		{"uppercase png", "COVER.PNG"},
-		{"mixed-case webp", "Folder.WebP"},
+		{"lowercase jpg", "cover.jpg", "image/jpeg"},
+		{"lowercase jpeg", "folder.jpeg", "image/jpeg"},
+		{"uppercase png", "COVER.PNG", "image/png"},
+		{"mixed-case webp", "Folder.WebP", "image/webp"},
 	}
 
 	for _, tt := range tests {
@@ -245,8 +246,36 @@ func TestFlexibleFolderCovers(t *testing.T) {
 			assert.NotContains(t, body, "<title>"+tt.cover+"</title>", "cover image should not be listed as an entry")
 			assert.Contains(t, body, `href="/`+tt.cover+`"`)
 			assert.Contains(t, body, `rel="http://opds-spec.org/image"`)
+			assert.Contains(t, body, `type="`+tt.mime+`"`)
 		})
 	}
+
+	t.Run("cover preference beats folder and extension order", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"folder.jpg", "cover.png", "Cover.JPG"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: false, HideDotFiles: true, ShowCovers: true}
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		assert.Equal(t, "/Cover.JPG", catalog.Cover)
+		assert.Empty(t, catalog.Entries)
+	})
+
+	t.Run("directory named like a cover is not treated as a cover", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, "cover.jpg"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "book.txt"), []byte("x"), 0o644))
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: false, HideDotFiles: true, ShowCovers: true}
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		assert.Empty(t, catalog.Cover)
+		names := make([]string, 0, len(catalog.Entries))
+		for _, entry := range catalog.Entries {
+			names = append(names, entry.Name)
+		}
+		assert.ElementsMatch(t, []string{"cover.jpg", "book.txt"}, names)
+	})
 
 	t.Run("books whose names resemble covers are still listed", func(t *testing.T) {
 		root := t.TempDir()
@@ -266,6 +295,7 @@ func TestFlexibleFolderCovers(t *testing.T) {
 
 	t.Run("covers are listed normally when show-covers is disabled", func(t *testing.T) {
 		root := t.TempDir()
+		// The Calibre cover.* filter is case-sensitive, so uppercase names are listed here.
 		require.NoError(t, os.WriteFile(filepath.Join(root, "Cover.PNG"), []byte("x"), 0o644))
 		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, ShowCovers: false}
 		catalog, err := s.Scan(root, "/", 1)
