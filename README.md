@@ -10,18 +10,77 @@
 
 ## Table of contents
 
-- [What is OPDS?](#what-is-opds)
-- [Features](#features)
+- [Start here: how folders become your library](#start-here-how-folders-become-your-library)
 - [Quick start](#quick-start)
+- [What is OPDS?](#what-is-opds)
+- [Who is it for?](#who-is-it-for)
+- [Features](#features)
 - [Installation](#installation)
 - [Usage](#usage)
 - [Caching](#caching)
 - [Pagination](#pagination)
+- [Known limitations](#known-limitations)
 - [Compatible clients](#compatible-clients)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
+
+---
+
+## Start here: how folders become your library
+
+dir2opds turns folders into either a **menu** or a **book list** for your reader. Keeping those two kinds of folders separate avoids most browsing surprises.
+
+> [!IMPORTANT]
+> **Keep subfolders and book files in separate folders.** A folder should contain **either only subfolders** (a category or menu) **or only book files** (a shelf or book list), not both.
+
+OPDS distinguishes navigation folders (folders that contain other folders) from book lists (folders that contain book files). If a folder contains both, dir2opds treats it as a book list. The subfolder may still appear as a link, but some OPDS readers will show the folder as a book list instead of letting you browse into it.
+
+**Good layout:**
+
+```text
+library/
+├── ebooks/
+│   ├── Author A/
+│   │   └── book.epub
+│   └── Author B/
+│       └── another.epub
+└── pdfs/
+    └── manual.pdf
+```
+
+**Avoid mixing books and subfolders in the same folder:**
+
+```text
+library/
+├── loose-book.epub   <-- book file mixed with a subfolder
+└── pdfs/
+    └── manual.pdf
+```
+
+If you already have mixed folders, move the loose books into a subfolder such as `books/` or `unsorted/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
+
+Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and names such as `pdf` are supported.
+
+---
+
+## Quick start
+
+Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
+
+```bash
+docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
+```
+
+Then open `http://localhost:8080` in an OPDS client or browser.
+
+**Using Go:**
+
+```bash
+go install github.com/dubyte/dir2opds@latest
+dir2opds -dir /path/to/books -port 8080
+```
 
 ---
 
@@ -55,29 +114,6 @@ dir2opds is ideal for anyone who wants a **self-hosted digital library** without
 - **Lightweight** — Single binary; ideal for self-hosted setups, headless servers, and containers
 - **Calibre alternative** — Simple, database-free approach to serving ebooks
 
-## Quick start
-
-Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
-
-```bash
-docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
-```
-
-```
-
-Then open `http://localhost:8080` in an OPDS client or browser.
-
-**Using Go:**
-
-```bash
-go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/books -port 8080
-```
-
-**Tip:** For best client compatibility, use folders that contain either only subfolders (navigation) or only book files (acquisition), not mixed. This keeps your self-hosted digital library well-organized and easy to browse.
-
----
-
 ## Installation
 
 ### Go install
@@ -97,6 +133,22 @@ Default: serve `./books` on `http://0.0.0.0:8080`.
 ```bash
 dir2opds -dir /path/to/books -port 8080
 ```
+
+### Common tasks
+
+- **Serve more than one folder:** repeat `-dir`:
+
+  ```bash
+  dir2opds -dir /srv/books -dir /srv/pdfs
+  ```
+
+  Use `name=path` to choose the URL name: `dir2opds -dir books=/srv/books -dir comics=/srv/comics`.
+  See [Serving multiple directories (named mounts)](#serving-multiple-directories-named-mounts).
+- **Name your library:** `dir2opds -dir /books -title "My Library"`.
+- **Add folder covers:** place `cover.jpg` or `folder.jpg` in a folder. `.jpeg`, `.png`, and `.webp` also work, and names are case-insensitive.
+- **Enable search:** add `-search`.
+- **Browse in a web browser:** add `-enable-html`.
+- **Change how books are sorted:** `-sort name` (default, natural and case-insensitive), `-sort date`, or `-sort size`.
 
 ### Options
 
@@ -259,10 +311,6 @@ When `-enable-html` is set, feed and search responses include `Vary: Accept`, si
 
 If both `-no-cache` and `-enable-cache` are passed, `-no-cache` takes precedence: no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
 
-### Known Limitation: Preserved Timestamps
-
-Change detection relies on directory and file modification times. Tools that preserve timestamps when copying (e.g. `rsync -a`, `cp -p`) may set a directory's mtime to an older value than the server start time, so `Last-Modified` does not advance and clients may receive a stale `304 Not Modified` until the server restarts. Use `-no-cache`, restart the server after syncing, or run `touch` on the affected directory.
-
 ---
 
 ## Pagination
@@ -328,6 +376,18 @@ GET /                    # Page 1 (default)
 GET /?page=2             # Page 2
 GET /mybook?page=1       # Page 1 of /mybook
 ```
+
+---
+
+## Known limitations
+
+### Mixed folders
+
+A folder containing both book files and subfolders is treated as a book list. The subfolder remains available as a link, but some OPDS readers may not display it as a browsable folder. Keep books and subfolders in separate folders; see [Start here: how folders become your library](#start-here-how-folders-become-your-library).
+
+### Preserved timestamps
+
+Change detection relies on directory and file modification times. Tools that preserve timestamps when copying (e.g. `rsync -a`, `cp -p`) may set a directory's mtime to an older value than the server start time, so `Last-Modified` does not advance and clients may receive a stale `304 Not Modified` until the server restarts. Use `-no-cache`, restart the server after syncing, or run `touch` on the affected directory.
 
 ---
 
