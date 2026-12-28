@@ -3,6 +3,8 @@ package service
 import (
 	"archive/zip"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -777,4 +779,62 @@ func TestFindEpubCover(t *testing.T) {
 		coverPath := findEpubCover(r, nil, opfPath)
 		t.Logf("Found cover path: %q", coverPath)
 	})
+}
+
+func TestIsBrowser(t *testing.T) {
+	tests := []struct {
+		name   string
+		accept string
+		want   bool
+	}{
+		{"standard browser", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", true},
+		{"html client", "text/html", true},
+		{"xhtml client", "application/xhtml+xml", true},
+		{"opds reader wildcard", "*/*", false},
+		{"empty accept", "", false},
+		{"html rejected", "text/html;q=0, */*", false},
+		{"explicit atom preference", "application/atom+xml, text/html;q=0.1", false},
+		{"html preferred over atom", "text/html;q=0.9, application/atom+xml;q=0.1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.accept != "" {
+				req.Header.Set("Accept", tt.accept)
+			}
+			assert.Equal(t, tt.want, isBrowser(req))
+		})
+	}
+}
+
+func TestPathTypeRespectsFilters(t *testing.T) {
+	cases := []struct {
+		name  string
+		file  string
+		flags OPDS
+		want  int
+	}{
+		{"cover image ignored", "cover.jpg", OPDS{HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true}, pathTypeDirOfDirs},
+		{"folder cover ignored", "Folder.PNG", OPDS{HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true}, pathTypeDirOfDirs},
+		{"folder cover counted when disabled", "folder.png", OPDS{HideCalibreFiles: true, HideDotFiles: true, ShowCovers: false}, pathTypeDirOfFiles},
+		{"calibre sidecar ignored", "metadata.opf", OPDS{HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true}, pathTypeDirOfDirs},
+		{"calibre sidecar counted when disabled", "metadata.opf", OPDS{HideCalibreFiles: false, HideDotFiles: true, ShowCovers: true}, pathTypeDirOfFiles},
+		{"dotfile ignored", ".hidden", OPDS{HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true}, pathTypeDirOfDirs},
+		{"dotfile counted when disabled", ".hidden", OPDS{HideCalibreFiles: true, HideDotFiles: false, ShowCovers: true}, pathTypeDirOfFiles},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(root, tt.file), []byte("x"), 0o644))
+			assert.Equal(t, tt.want, tt.flags.pathType(root))
+		})
+	}
+}
+
+func TestGetTypeHandlesMimeMapCase(t *testing.T) {
+	s := OPDS{MimeMap: map[string]string{".foo": "application/x-foo"}}
+	assert.Equal(t, "application/x-foo", s.getType("book.FOO", pathTypeFile))
+	assert.Equal(t, "application/vnd.amazon.ebook", s.getType("book.AZW3", pathTypeFile))
+	assert.Equal(t, "text/plain; charset=utf-8", s.getType("book.TXT", pathTypeFile))
 }

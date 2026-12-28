@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Friendlier first-run defaults** — the HTML browser view, filename search, weak ETag/early-304 caching, and info-level logging are now enabled by default. The default root title is now `dir2opds` for OPDS feeds, HTML, and OpenSearch.
+- **Folder classification matches ignored files** — dotfiles, Calibre sidecar files, and folder cover images no longer turn a folder of subfolders into an acquisition feed when they are filtered out.
+
+### Fixed
+
+- **Search polish** — empty searches redirect to `/` instead of returning 404, `-no-pagination` applies to search results, cancelled requests stop walking, and folder cover images are excluded from results when `-show-covers` is enabled.
+- **HTML view respects `-url`** — search, breadcrumb, entry, cover, and pagination links now include the configured base URL path.
+- **Quieter logs** — missing-file 404s are logged at debug level instead of error, and an empty `base_url` is omitted from log attributes.
+- **MIME handling** — `.azw3` and `.txt` are registered explicitly, and `-mime-map` extension matching is case-insensitive.
+- **Service templates and docs** — systemd/illumos templates no longer pass deprecated `-calibre` or force `-no-cache`; docs now say OPDS 1.2 and reflect the current defaults.
+
 ## [1.14.0] - 2026-12-28
 
 ### Added

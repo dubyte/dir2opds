@@ -12,7 +12,7 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://dubyte.github.io/dir2opds/">
     <meta property="og:title" content="dir2opds — Self-Hosted OPDS Ebook Server">
-    <meta property="og:description" content="Turn any folder into a digital library. Self-hosted, lightweight, and OPDS 1.1 compliant. No database required.">
+    <meta property="og:description" content="Turn any folder into a digital library. Self-hosted, lightweight, and OPDS 1.2 compliant. No database required.">
     <meta property="og:site_name" content="dir2opds">
     <meta property="og:image" content="https://dubyte.github.io/dir2opds/assets/social-preview.png">
     <meta property="og:image:width" content="1280">
@@ -21,7 +21,7 @@
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="dir2opds — Self-Hosted OPDS Ebook Server">
-    <meta name="twitter:description" content="Turn any folder into a digital library. Self-hosted, lightweight, and OPDS 1.1 compliant. No database required.">
+    <meta name="twitter:description" content="Turn any folder into a digital library. Self-hosted, lightweight, and OPDS 1.2 compliant. No database required.">
     <meta name="twitter:image" content="https://dubyte.github.io/dir2opds/assets/social-preview.png">
 
     <!-- Canonical URL -->
@@ -160,7 +160,7 @@
     <header>
         <h1>📚 dir2opds</h1>
         <p>Self-hosted <strong>OPDS ebook server</strong> — turn any folder into a <strong>digital library</strong>. No database, no Calibre. Just your books, served.</p>
-        <span class="badge">OPDS 1.1 Compliant</span>
+        <span class="badge">OPDS 1.2 Compliant</span>
     </header>
 
     <div class="cta">
@@ -172,10 +172,10 @@
     <section>
         <h2>⚡ Quick Start</h2>
         <p>Run your own ebook server in seconds with Docker:</p>
-        <pre><code>docker run -d -p 8080:8080 -v ./books:/books --name dir2opds ghcr.io/dubyte/dir2opds:latest</code></pre>
+        <pre><code>docker run -d -p 8080:8080 -v ./library:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0</code></pre>
         <p>Or install with Go:</p>
         <pre><code>go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/books -port 8080</code></pre>
+dir2opds -dir /path/to/library -port 8080</code></pre>
     </section>
 
     <section>
@@ -199,11 +199,11 @@ dir2opds -dir /path/to/books -port 8080</code></pre>
             </div>
             <div class="feature-card">
                 <h3>🔍 Search & Covers</h3>
-                <p>Optional filename search, EPUB/PDF metadata extraction, and cover image support.</p>
+                <p>Filename search, EPUB/FB2/PDF metadata extraction, and cover image support.</p>
             </div>
             <div class="feature-card">
                 <h3>⚡ Fast & Cached</h3>
-                <p>ETag/Last-Modified headers, gzip compression, and pagination for large catalogs.</p>
+                <p>ETag/Last-Modified caching, optional gzip compression, and pagination for large catalogs.</p>
             </div>
         </div>
     </section>
@@ -216,8 +216,8 @@ dir2opds -dir /path/to/books -port 8080</code></pre>
     <section>
         <h2>🛠️ Supported Formats</h2>
         <ul>
-            <li><span>📕</span> <strong>EPUB</strong> — with optional metadata and cover extraction</li>
-            <li><span>📗</span> <strong>PDF</strong> — with optional title/author extraction</li>
+            <li><span>📕</span> <strong>EPUB</strong> — with metadata and cover extraction</li>
+            <li><span>📗</span> <strong>PDF</strong> — with title/author metadata extraction</li>
             <li><span>📘</span> <strong>MOBI / AZW3</strong> — via configurable MIME types</li>
             <li><span>📙</span> <strong>CBZ / CBR</strong> — comic book archive support</li>
             <li><span>📄</span> <strong>FB2, TXT, and more</strong> — customizable via MIME map</li>

@@ -18,7 +18,7 @@ docker run \
   -m 256MB \
   --restart always \
   -p 8080:8080 \
-  -v ./books:/books \
+  -v ./library:/books \
   --name dir2opds \
   ghcr.io/dubyte/dir2opds:v1.14.0
 ```
@@ -47,7 +47,7 @@ podman run \
   -m 256MB \
   --restart always \
   -p 8080:8080 \
-  -v ./books:/books \
+  -v ./library:/books \
   --name dir2opds \
   ghcr.io/dubyte/dir2opds:v1.14.0
 ```
@@ -55,19 +55,19 @@ podman run \
 **Rootless** (e.g. non-root user, SELinux): use a bind mount with the `Z` option and keep the user namespace:
 
 ```bash
-mkdir -p /data/Books
+mkdir -p /data/Library
 podman run \
   -d \
   -m 256MB \
   --restart always \
   --userns=keep-id \
   -p 8080:8080 \
-  -v /data/Books:/books:Z \
+  -v /data/Library:/books:Z \
   --name dir2opds \
   ghcr.io/dubyte/dir2opds:v1.14.0
 ```
 
-Add `-debug` for request logging, e.g. `... ghcr.io/dubyte/dir2opds:v1.14.0 -debug`.
+Add `-debug` for debug logging, including request logs, e.g. `... ghcr.io/dubyte/dir2opds:v1.14.0 -debug`.
 
 ## Raspberry Pi (binary + systemd)
 
@@ -94,7 +94,7 @@ After=network-online.target
 [Service]
 User=pi
 Restart=on-failure
-ExecStart=/home/pi/dir2opds/dir2opds -dir <FULL_PATH_TO_BOOKS> -port 8080
+ExecStart=/home/pi/dir2opds/dir2opds -dir <FULL_PATH_TO_LIBRARY> -port 8080
 
 [Install]
 WantedBy=multi-user.target

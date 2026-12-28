@@ -22,7 +22,7 @@ type OPDS struct {
     HideCalibreFiles bool
     HideDotFiles     bool
     NoCache          bool
-    EnableCache      bool      // ETag/Last-Modified
+    EnableCache      bool      // weak ETag + early 304; Last-Modified served unless NoCache
     SortBy           string    // name, date, size
     ShowCovers       bool
     MimeMap          map[string]string
@@ -65,8 +65,9 @@ type Catalog struct {
 - OPDS links: `first`, `previous`, `next`, `last`
 
 ### Caching
-- `-enable-cache` flag enables ETag + Last-Modified
-- ETag: SHA-256 hash of (path + mtime + page)
+- `-enable-cache` defaults to true: adds a weak ETag and early 304 handling
+- `Last-Modified` is served unless `-no-cache` is set, even with `-enable-cache=false`
+- ETag: SHA-256 hash of (URL path + raw query + HTML/XML variant + mtime)
 - 304 Not Modified on match
 
 ## ANTI-PATTERNS

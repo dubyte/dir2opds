@@ -33,9 +33,9 @@
 ## Features
 
 - **No database** — reads directly from your filesystem; no Calibre or extra setup
-- **Works with standard OPDS readers** — OPDS 1.2 catalog, plus an optional web browser view
+- **Works with standard OPDS readers** — OPDS 1.2 catalog, plus a built-in web browser view
 - **Folder-based layout** — organize by content; metadata from EPUB, FB2, and PDF
-- **Search** — optional filename search through OpenSearch
+- **Search** — filename search through OpenSearch
 - **Covers** — folder covers (`cover.*` / `folder.*`) or covers extracted from EPUB files
 - **Multiple formats** — EPUB, PDF, MOBI, AZW3, FB2, CBZ/CBR, and more via configurable MIME types
 - **Pagination and caching** — configurable page sizes, ETag/Last-Modified, and gzip compression
@@ -50,7 +50,7 @@ Replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/r
 
 ```bash
 docker run -d -p 8080:8080 -v ./library:/books --name dir2opds \
-  ghcr.io/dubyte/dir2opds:v1.14.0 -enable-html
+  ghcr.io/dubyte/dir2opds:v1.14.0
 ```
 
 The container serves `/books` by default, so `-v ./library:/books` maps your host folder into it.
@@ -61,7 +61,7 @@ Download a pre-built binary for your platform from the [releases page](https://g
 
 ```bash
 go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/library -port 8080 -enable-html
+dir2opds -dir /path/to/library -port 8080
 ```
 
 ### Check it works
@@ -107,7 +107,7 @@ Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are
 <details>
 <summary>Why does this matter?</summary>
 
-OPDS uses different feed types for navigation folders and book lists. dir2opds treats a folder as a book list as soon as it contains any non-hidden file, even if that file is a cover image or a Calibre sidecar file; only files starting with `.` are ignored. That is why mixing subfolders and loose files can make some readers treat the folder as a book list instead of a menu.
+OPDS uses different feed types for navigation folders and book lists. With the default settings, dotfiles, Calibre sidecar files, and folder cover images are ignored when deciding whether a folder is a menu or a shelf; any other file makes it a book list. Turning off those filters can make the corresponding files count. That is why mixing subfolders and loose files can make some readers treat the folder as a book list instead of a menu.
 
 </details>
 
@@ -155,13 +155,13 @@ See [Multiple directories (named mounts)](#serving-multiple-directories-named-mo
 
 Place `cover.jpg` or `folder.jpg` in a folder. `.jpeg`, `.png`, and `.webp` also work, and names are case-insensitive. If several covers exist, `cover` wins over `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp`. Covers are also extracted from EPUB files automatically.
 
-**How do I enable search?**
+**How do I search my library?**
 
-Add `-search`. Search currently matches filenames.
+Filename search is enabled by default. Add `-search=false` to disable it. Search currently matches filenames.
 
 **How do I browse in a web browser?**
 
-Add `-enable-html`. The same URL serves HTML to browsers and OPDS XML to ebook readers.
+The HTML view is enabled by default. Use `-enable-html=false` to disable it. The same URL serves HTML to browsers and OPDS XML to ebook readers.
 
 **How do I change how books are sorted?**
 
@@ -206,11 +206,11 @@ Everything below is for advanced configuration; you do not need it to get starte
 | Flag | Description |
 |------|-------------|
 | `-hide-calibre-files` | Hide files stored by Calibre (default: `true`). The old `-calibre` flag still works but will show a deprecation warning. |
-| `-debug` | Log requests |
+| `-debug` | Enable debug logging, including request logs |
 | `-dir` | Directory to serve (default: `./books`). Repeat to serve multiple directories; use `name=path` for a named mount. |
-| `-enable-cache` | Enable ETag/Last-Modified headers for conditional requests (bandwidth optimization) |
-| `-enable-html` | Enable web-friendly HTML view for browsers |
-| `-extract-metadata` | Extract title/author/description/series/subjects from EPUB, title/author from PDF, and covers from EPUB (default: `true`) |
+| `-enable-cache` | Enable weak ETag headers and early conditional requests (default: `true`; `-no-cache` overrides) |
+| `-enable-html` | Enable web-friendly HTML view for browsers (default: `true`) |
+| `-extract-metadata` | Extract metadata from EPUB, FB2, and PDF files (titles, authors, descriptions, subjects, and series where available), plus covers from EPUB (default: `true`) |
 | `-gzip` | Enable gzip compression for responses (reduces bandwidth) |
 | `-hide-dot-files` | Hide files whose names start with a dot (default: `true`) |
 | `-host` | Listen address (default: `0.0.0.0`) |
@@ -220,10 +220,10 @@ Everything below is for advanced configuration; you do not need it to get starte
 | `-no-pagination` | Disable pagination and show all entries in a single feed |
 | `-page-size` | Number of entries per page (default: `50`, max: `200`) |
 | `-port` | Listen port (default: `8080`) |
-| `-search` | Enable basic filename search |
+| `-search` | Enable basic filename search (default: `true`) |
 | `-show-covers` | Use `cover.*` or `folder.*` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers; `cover` beats `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp` (default: `true`) |
 | `-sort` | Sort entries: `name` (natural, case-insensitive), `date`, or `size` (default: `name`) |
-| `-title` | Library name shown in the root feed, OpenSearch, and HTML header (default: `dir2opds` for HTML/OpenSearch, `Catalog in /` for the root feed) |
+| `-title` | Library name shown in the root feed, OpenSearch, and HTML header (default: `dir2opds`) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
 
 ### Environment variables
@@ -293,11 +293,35 @@ Rules and behavior:
 
 ### Caching and HTTP headers
 
-dir2opds provides two caching-related options with different use cases:
+dir2opds uses HTTP caching headers by default. Two flags adjust that behavior.
 
-#### Default (no flags)
+#### Default
 
 Catalog feeds, HTML views, and extracted covers include a `Last-Modified` header derived from the directory's newest entry modification time, floored at the server start time (so caches invalidate automatically when books are added, removed, or renamed, as well as when the server restarts with new flags). Search feeds omit `Last-Modified` and `ETag` so dynamic search results are never served stale.
+
+With `-enable-cache` enabled by default, catalog and HTML responses also include weak `ETag` headers and evaluate conditional requests (`If-None-Match` and `If-Modified-Since`) before marshaling feed XML or rendering HTML. The directory is still scanned to compute its modification time, and metadata is still extracted for the entries on the requested page before the conditional check. This is useful for:
+
+- Large libraries where skipping XML/HTML serialization on `304 Not Modified` saves CPU and bandwidth
+- Sub-second edits or query-specific caching (`?sort=`, `?page=`, `?complete=true`, HTML vs XML)
+- Mobile clients on metered connections
+
+This adds the following headers to catalog responses:
+
+```
+ETag: W/"<hash>"
+Last-Modified: <timestamp>
+```
+
+Clients can send conditional requests:
+
+```
+If-None-Match: W/"<hash>"
+If-Modified-Since: <timestamp>
+```
+
+If the catalog has not changed, the server responds with `304 Not Modified` (no body), saving bandwidth.
+
+When the HTML view is enabled (the default), feed and search responses include `Vary: Accept`, since the same URL serves HTML to browsers and OPDS XML to readers.
 
 #### `-no-cache` — Disable Caching
 
@@ -315,36 +339,17 @@ Cache-Control: no-cache, no-store, must-revalidate
 Expires: 0
 ```
 
-#### `-enable-cache` — Enable ETag and Early Conditional Requests
+#### `-enable-cache=false` — Disable ETag and Early Conditional Requests
 
-Adds weak `ETag` headers and evaluates conditional requests (`If-None-Match` and `If-Modified-Since`) before marshaling feed XML or rendering HTML. The directory is still scanned to compute its modification time, and metadata is still extracted for the entries on the requested page before the conditional check. Useful for:
-- Large libraries where skipping XML/HTML serialization on `304 Not Modified` saves CPU and bandwidth
-- Sub-second edits or query-specific caching (`?sort=`, `?page=`, `?complete=true`, HTML vs XML)
-- Mobile clients on metered connections
+If you want to keep `Last-Modified` responses but disable weak `ETag` headers and the early conditional request check:
 
 ```bash
-dir2opds -dir /path/to/library -enable-cache
+dir2opds -dir /path/to/library -enable-cache=false
 ```
-
-This adds the following headers to catalog responses:
-```
-ETag: W/"<hash>"
-Last-Modified: <timestamp>
-```
-
-Clients can then send conditional requests:
-```
-If-None-Match: W/"<hash>"
-If-Modified-Since: <timestamp>
-```
-
-If the catalog hasn't changed, the server responds with `304 Not Modified` (no body), saving bandwidth.
-
-When `-enable-html` is set, feed and search responses include `Vary: Accept`, since the same URL serves HTML to browsers and OPDS XML to readers.
 
 #### Combining Flags
 
-If both `-no-cache` and `-enable-cache` are passed, `-no-cache` takes precedence: no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
+If both `-no-cache` and `-enable-cache=false` are passed, `-no-cache` takes precedence: no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
 
 ### Pagination
 
@@ -417,6 +422,8 @@ If you need the old behavior where all files are shown and no metadata is extrac
 ```bash
 dir2opds -dir /path/to/library -hide-calibre-files=false -hide-dot-files=false -extract-metadata=false -show-covers=false
 ```
+
+For OPDS-only output with no HTML view or search endpoints, add `-enable-html=false -search=false`.
 
 ## More documentation
 

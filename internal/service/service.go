@@ -33,6 +33,8 @@ import (
 
 func init() {
 	_ = mime.AddExtensionType(".mobi", "application/x-mobipocket-ebook")
+	_ = mime.AddExtensionType(".azw3", "application/vnd.amazon.ebook")
+	_ = mime.AddExtensionType(".txt", "text/plain; charset=utf-8")
 	_ = mime.AddExtensionType(".epub", "application/epub+zip")
 	_ = mime.AddExtensionType(".cbz", "application/x-cbz")
 	_ = mime.AddExtensionType(".cbr", "application/x-cbr")
@@ -291,7 +293,7 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 	catalog := &Catalog{
 		ID:      urlPath,
 		Title:   s.feedTitle(urlPath),
-		Type:    getPathType(fPath),
+		Type:    s.pathType(fPath),
 		ModTime: dirInfo.ModTime(),
 	}
 
@@ -320,7 +322,7 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 
 		catalog.Entries = append(catalog.Entries, CatalogEntry{
 			Name:    entry.Name(),
-			Type:    getPathType(entryPath),
+			Type:    s.pathType(entryPath),
 			ModTime: info.ModTime(),
 			Size:    info.Size(),
 		})
@@ -446,13 +448,12 @@ func (s OPDS) resolveMount(urlPath string) (Mount, string, bool) {
 	return Mount{}, "", false
 }
 
-// rootTitle returns the configured library title, or the legacy root title
-// when no title is configured.
+// rootTitle returns the configured library title, or dir2opds when none is set.
 func (s OPDS) rootTitle() string {
 	if title := strings.TrimSpace(s.Title); title != "" {
 		return title
 	}
-	return "Catalog in /"
+	return "dir2opds"
 }
 
 // feedTitle returns the library name for the root feed and the folder name
@@ -468,8 +469,8 @@ func (s OPDS) feedTitle(urlPath string) string {
 	return s.rootTitle()
 }
 
-// libraryTitle returns the configured library title, or the dir2opds name for
-// HTML and OpenSearch output when no title is configured.
+// libraryTitle returns the configured library title, or the dir2opds default
+// when no title is configured.
 func (s OPDS) libraryTitle() string {
 	if title := strings.TrimSpace(s.Title); title != "" {
 		return title
@@ -491,7 +492,7 @@ func (s OPDS) scanMountRoot(page int) (*Catalog, error) {
 		}
 		catalog.Entries = append(catalog.Entries, CatalogEntry{
 			Name:    mount.Name,
-			Type:    getPathType(mount.Root),
+			Type:    s.pathType(mount.Root),
 			ModTime: info.ModTime(),
 			Size:    info.Size(),
 		})
@@ -968,7 +969,31 @@ func naturalLess(a, b string) bool {
 
 func isBrowser(r *http.Request) bool {
 	accept := r.Header.Get("Accept")
-	return strings.Contains(accept, "text/html")
+	htmlQ := -1.0
+	atomQ := -1.0
+	for _, part := range strings.Split(accept, ",") {
+		mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(part))
+		if err != nil {
+			continue
+		}
+		q := 1.0
+		if rawQ, ok := params["q"]; ok {
+			if parsed, err := strconv.ParseFloat(rawQ, 64); err == nil {
+				q = parsed
+			}
+		}
+		switch mediaType {
+		case "text/html", "application/xhtml+xml":
+			if q > htmlQ {
+				htmlQ = q
+			}
+		case "application/atom+xml":
+			if q > atomQ {
+				atomQ = q
+			}
+		}
+	}
+	return htmlQ > 0 && htmlQ > atomQ
 }
 
 // Handler serves the content of a book file or
@@ -999,18 +1024,22 @@ func (s OPDS) Handler(w http.ResponseWriter, req *http.Request) error {
 	// verifyPath avoid the http transversal by checking the path is under the mount root
 	_, err = verifyPath(fPath, mount.Root)
 	if err != nil {
-		slog.Error("verify path error", "error", err)
+		slog.Debug("verify path error", "error", err)
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
 
 	if _, err := os.Stat(fPath); err != nil {
-		slog.Error("file system stat error", "error", err)
+		if errors.Is(err, os.ErrNotExist) {
+			slog.Debug("file not found", "path", fPath)
+		} else {
+			slog.Error("file system stat error", "error", err)
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
 
-	pathType := getPathType(fPath)
+	pathType := s.pathType(fPath)
 
 	// it's a file just serve the file
 	if pathType == pathTypeFile {
@@ -1094,11 +1123,11 @@ func (s OPDS) serveCatalog(w http.ResponseWriter, req *http.Request, catalog *Ca
 func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 	query := req.URL.Query().Get("q")
 	if query == "" {
-		return s.Handler(w, req)
+		http.Redirect(w, req, s.joinURL("/"), http.StatusFound)
+		return nil
 	}
 
 	page := parsePage(req.URL.Query().Get("page"))
-	pageSize := s.pageSize()
 
 	sortBy := getSortFromQuery(req)
 	if sortBy != "" {
@@ -1116,10 +1145,16 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 			if err != nil {
 				return err
 			}
+			if ctxErr := req.Context().Err(); ctxErr != nil {
+				return ctxErr
+			}
 			if fp != mount.Root && fileShouldBeIgnored(info.Name(), s.HideCalibreFiles, s.HideDotFiles) {
 				if info.IsDir() {
 					return filepath.SkipDir
 				}
+				return nil
+			}
+			if fp != mount.Root && s.ShowCovers && !info.IsDir() && isFolderCoverName(info.Name()) {
 				return nil
 			}
 
@@ -1147,21 +1182,7 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 	}
 
 	s.sortEntries(catalog.Entries)
-
-	total := len(catalog.Entries)
-	start := (page - 1) * pageSize
-	end := start + pageSize
-	if start > total {
-		start = total
-	}
-	if end > total {
-		end = total
-	}
-
-	catalog.Total = total
-	catalog.Page = page
-	catalog.PageSize = pageSize
-	catalog.Entries = catalog.Entries[start:end]
+	s.paginateCatalog(catalog, page)
 
 	if s.NoCache {
 		w.Header().Add("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -1240,7 +1261,7 @@ func (s OPDS) CoverHandler(w http.ResponseWriter, req *http.Request) error {
 	// Query().Get has already decoded the value
 	mount, relPath, ok := s.resolveMount(filePath)
 	if !ok {
-		slog.Error("cover mount not found", "file", filePath)
+		slog.Debug("cover mount not found", "file", filePath)
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
@@ -1249,14 +1270,18 @@ func (s OPDS) CoverHandler(w http.ResponseWriter, req *http.Request) error {
 	// verifyPath avoid the http transversal by checking the path is under the mount root
 	_, err := verifyPath(fPath, mount.Root)
 	if err != nil {
-		slog.Error("verify path error for cover", "error", err)
+		slog.Debug("verify path error for cover", "error", err)
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
 
 	info, err := os.Stat(fPath)
 	if err != nil {
-		slog.Error("file stat error for cover", "error", err)
+		if errors.Is(err, os.ErrNotExist) {
+			slog.Debug("cover file not found", "path", fPath)
+		} else {
+			slog.Error("file stat error for cover", "error", err)
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
@@ -1585,6 +1610,15 @@ func isFolderCoverName(name string) bool {
 	return ok
 }
 
+func isCalibreFile(filename string) bool {
+	return strings.HasSuffix(filename, ".opf") ||
+		strings.HasPrefix(filename, "cover.") ||
+		strings.HasPrefix(filename, "metadata.db") || // includes -journal/-wal
+		filename == "metadata_db_prefs_backup.json" ||
+		filename == ".caltrash" ||
+		filename == ".calnotes"
+}
+
 func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) bool {
 	// not ignore those directories
 	if filename == currentDirectory || filename == parentDirectory {
@@ -1595,13 +1629,7 @@ func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) b
 		return ignoreFile
 	}
 
-	if hideCalibreFiles &&
-		(strings.HasSuffix(filename, ".opf") ||
-			strings.HasPrefix(filename, "cover.") ||
-			strings.HasPrefix(filename, "metadata.db") || // includes -journal/-wal
-			filename == "metadata_db_prefs_backup.json" ||
-			filename == ".caltrash" ||
-			filename == ".calnotes") {
+	if hideCalibreFiles && isCalibreFile(filename) {
 		return ignoreFile
 	}
 
@@ -1625,7 +1653,7 @@ func getRel(name string, pathType int) string {
 func (s OPDS) getType(name string, pathType int) string {
 	switch pathType {
 	case pathTypeFile:
-		ext := filepath.Ext(name)
+		ext := strings.ToLower(filepath.Ext(name))
 		if s.MimeMap != nil {
 			if mType, ok := s.MimeMap[ext]; ok {
 				return mType
@@ -1641,7 +1669,10 @@ func (s OPDS) getType(name string, pathType int) string {
 	}
 }
 
-func getPathType(dirpath string) int {
+// pathType classifies a path using the same filters as directory listings,
+// so ignored files (dotfiles, Calibre files, folder covers) do not turn a
+// navigation folder into an acquisition feed.
+func (s OPDS) pathType(dirpath string) int {
 	fi, err := os.Stat(dirpath)
 	if err != nil {
 		slog.Error("getPathType os.Stat error", "error", err)
@@ -1658,9 +1689,20 @@ func getPathType(dirpath string) int {
 	}
 
 	for _, entry := range dirEntries {
-		if isFile(entry) && !strings.HasPrefix(entry.Name(), hiddenFilePrefix) {
-			return pathTypeDirOfFiles
+		if !isFile(entry) {
+			continue
 		}
+		name := entry.Name()
+		if s.HideDotFiles && strings.HasPrefix(name, hiddenFilePrefix) {
+			continue
+		}
+		if s.HideCalibreFiles && isCalibreFile(name) {
+			continue
+		}
+		if s.ShowCovers && isFolderCoverName(name) {
+			continue
+		}
+		return pathTypeDirOfFiles
 	}
 	return pathTypeDirOfDirs
 }
@@ -1680,7 +1722,11 @@ func verifyPath(path, trustedRoot string) (string, error) {
 	// get the canonical path
 	r, err := filepath.EvalSymlinks(c)
 	if err != nil {
-		slog.Error("verifyPath error", "error", err)
+		if errors.Is(err, os.ErrNotExist) {
+			slog.Debug("verifyPath path not found", "error", err)
+		} else {
+			slog.Error("verifyPath error", "error", err)
+		}
 		return c, errors.New("unsafe or invalid path specified")
 	}
 

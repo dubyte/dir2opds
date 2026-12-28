@@ -3,8 +3,10 @@ package service_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -455,7 +457,7 @@ func TestETagAndLastModified(t *testing.T) {
 
 var feed = `<?xml version="1.0" encoding="UTF-8"?>
   <feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog">
-      <title>Catalog in /</title>
+      <title>dir2opds</title>
       <id>/</id>
       <link rel="start" href="/" type="application/atom+xml;profile=opds-catalog;kind=navigation"></link>
       <link rel="self" href="/" type="application/atom+xml;profile=opds-catalog;kind=navigation"></link>
@@ -837,7 +839,8 @@ func TestLibraryTitle(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		require.NoError(t, s.Handler(w, req))
-		assert.Contains(t, w.Body.String(), "<title>Catalog in /</title>")
+		assert.Contains(t, w.Body.String(), "<title>dir2opds</title>")
+		assert.NotContains(t, w.Body.String(), "Catalog in /")
 
 		w = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodGet, "/", nil)
@@ -845,7 +848,7 @@ func TestLibraryTitle(t *testing.T) {
 		require.NoError(t, s.Handler(w, req))
 		body := w.Body.String()
 		assert.Contains(t, body, "<h1>dir2opds</h1>")
-		assert.Contains(t, body, "<title>Catalog in / - dir2opds</title>")
+		assert.Contains(t, body, "<title>dir2opds</title>")
 
 		w = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodGet, "/opensearch.xml", nil)
@@ -1579,4 +1582,129 @@ func TestHTMLLinksEscapeFolderName(t *testing.T) {
 		assert.Contains(t, body, `href="/C%23%20Programming/Part%201?page=2"`)
 		assert.NotContains(t, body, `href="/C#`)
 	})
+}
+
+func TestFolderClassificationIgnoresFilteredFiles(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
+	for _, name := range []string{"cover.jpg", "folder.png", "metadata.opf", ".hidden"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+	}
+	s := service.OPDS{
+		TrustedRoot:      root,
+		HideCalibreFiles: true,
+		HideDotFiles:     true,
+		ShowCovers:       true,
+		NoCache:          true,
+	}
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, s.Handler(w, req))
+	resp := w.Result()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=navigation", resp.Header.Get("Content-Type"))
+	body := w.Body.String()
+	assert.Contains(t, body, `href="/sub"`)
+	assert.Contains(t, body, `rel="http://opds-spec.org/image" href="/cover.jpg"`)
+	assert.NotContains(t, body, `href="/metadata.opf"`)
+	assert.NotContains(t, body, `href="/folder.png"`)
+	assert.NotContains(t, body, `href="/.hidden"`)
+
+	t.Run("disabled filters count those files as content", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, "sub"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "folder.png"), []byte("x"), 0o644))
+		open := service.OPDS{TrustedRoot: root, HideCalibreFiles: false, HideDotFiles: false, ShowCovers: false, NoCache: true}
+		w := httptest.NewRecorder()
+		require.NoError(t, open.Handler(w, httptest.NewRequest(http.MethodGet, "/", nil)))
+		assert.Equal(t, "application/atom+xml;profile=opds-catalog;kind=acquisition", w.Result().Header.Get("Content-Type"))
+	})
+}
+
+func TestHTMLUsesBaseURL(t *testing.T) {
+	root := t.TempDir()
+	writeTestEpubWithCover(t, filepath.Join(root, "book.epub"))
+
+	s := service.OPDS{
+		TrustedRoot:      root,
+		HideCalibreFiles: true,
+		HideDotFiles:     true,
+		EnableHTML:       true,
+		EnableSearch:     true,
+		ExtractMetadata:  true,
+		BaseURL:          "https://example.com/opds",
+		NoCache:          true,
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept", "text/html")
+	require.NoError(t, s.Handler(w, req))
+	body := w.Body.String()
+	assert.Contains(t, body, `action="https://example.com/opds/search"`)
+	assert.Contains(t, body, `<a href="https://example.com/opds/">Home</a>`)
+	assert.Contains(t, body, `href="https://example.com/opds/book.epub"`)
+	assert.Contains(t, body, `src="https://example.com/opds/cover?file=%2Fbook.epub"`)
+}
+
+func TestSearchHandlerEmptyQueryRedirects(t *testing.T) {
+	s := service.OPDS{TrustedRoot: "testdata", EnableSearch: true}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/search", nil)
+	require.NoError(t, s.SearchHandler(w, req))
+	assert.Equal(t, http.StatusFound, w.Result().StatusCode)
+	assert.Equal(t, "/", w.Result().Header.Get("Location"))
+}
+
+func TestSearchHandlerEdgeCases(t *testing.T) {
+	t.Run("folder covers are excluded when show-covers is enabled", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"cover.jpg", "cover-story.txt"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: false, HideDotFiles: true, ShowCovers: true, EnableSearch: true, NoCache: true}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=cover", nil)
+		require.NoError(t, s.SearchHandler(w, req))
+		feed := decodeFeed(t, w.Body.String())
+		require.Len(t, feed.Entry, 1)
+		assert.Contains(t, feed.Entry[0].Title, "cover-story.txt")
+	})
+
+	t.Run("no-pagination returns all search results", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"book-1.txt", "book-2.txt", "book-3.txt"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, EnableSearch: true, PageSize: 1, NoPagination: true, NoCache: true}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil)
+		require.NoError(t, s.SearchHandler(w, req))
+		feed := decodeFeed(t, w.Body.String())
+		assert.Len(t, feed.Entry, 3)
+	})
+
+	t.Run("cancelled request stops the walk", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		s := service.OPDS{TrustedRoot: "testdata", EnableSearch: true}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil).WithContext(ctx)
+		err := s.SearchHandler(w, req)
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestMissingFileDoesNotLogErrorAtInfo(t *testing.T) {
+	var buf bytes.Buffer
+	oldLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+
+	s := service.OPDS{TrustedRoot: t.TempDir(), NoCache: true}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/missing.epub", nil)
+	require.NoError(t, s.Handler(w, req))
+	assert.Equal(t, http.StatusNotFound, w.Result().StatusCode)
+	assert.NotContains(t, buf.String(), `"level":"ERROR"`)
 }
