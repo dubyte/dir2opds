@@ -18,13 +18,19 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 	"unicode"
 
 	"github.com/dubyte/dir2opds/internal/service"
@@ -52,12 +58,13 @@ var (
 	enableCache      = flag.Bool("enable-cache", false, "Enable ETag and Last-Modified headers for conditional requests.")
 	gzip             = flag.Bool("gzip", false, "Enable gzip compression for responses.")
 	sortBy           = flag.String("sort", "name", "Sort entries by: name, date, size.")
-	showCovers       = flag.Bool("show-covers", true, "Show cover.jpg or folder.jpg as catalog cover.")
+	showCovers       = flag.Bool("show-covers", true, "Show cover/folder images (.jpg, .jpeg, .png, .webp) as catalog cover.")
 	mimeMapStr       = flag.String("mime-map", "", "Custom mime types (e.g., '.mobi:application/x-mobipocket-ebook,.azw3:application/vnd.amazon.ebook')")
 	searchEnable     = flag.Bool("search", false, "Enable basic filename search.")
 	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, cover) from EPUB and PDF files.")
 	enableHTML       = flag.Bool("enable-html", false, "Enable web-friendly HTML view for browsers.")
 	baseURL          = flag.String("url", "", "The base URL used for absolute links in the feed (e.g., https://opds.example.com).")
+	libraryTitle     = flag.String("title", "", "Library name shown in the root feed, OpenSearch, and HTML header.")
 	logFormat        = flag.String("log-format", "json", "Log format: json, text.")
 	pageSize         = flag.Int("page-size", 50, "Number of entries per page (0 for default, max 200).")
 	noPagination     = flag.Bool("no-pagination", false, "Disable pagination and show all entries in a single feed.")
@@ -73,6 +80,12 @@ func init() {
 func main() {
 
 	flag.Parse()
+	cliFlags := visitedFlagNames(flag.CommandLine)
+	if err := applyEnvFlags(flag.CommandLine, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(2)
+	}
+	allFlags := visitedFlagNames(flag.CommandLine)
 
 	var level slog.Level
 	if *debug {
@@ -113,23 +126,9 @@ func main() {
 
 	fmt.Println(startValues())
 
-	hideCalibre := *hideCalibreFiles
-	calibreExplicit := false
-	hideCalibreExplicit := false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "calibre":
-			calibreExplicit = true
-		case "hide-calibre-files":
-			hideCalibreExplicit = true
-		}
-	})
-
-	if hideCalibreExplicit {
-		hideCalibre = *hideCalibreFiles
-	} else if calibreExplicit {
-		fmt.Fprintf(os.Stderr, "Warning: -calibre will be deprecated in a future version, use -hide-calibre-files instead\n")
-		hideCalibre = *calibre
+	hideCalibre, calibreDeprecated := resolveHideCalibre(cliFlags, allFlags, *hideCalibreFiles, *calibre)
+	if calibreDeprecated {
+		fmt.Fprintf(os.Stderr, "Warning: -calibre (or DIR2OPDS_CALIBRE) will be deprecated in a future version, use -hide-calibre-files (or DIR2OPDS_HIDE_CALIBRE_FILES) instead\n")
 	}
 
 	s := service.OPDS{
@@ -145,6 +144,7 @@ func main() {
 		ExtractMetadata:  *extractMeta,
 		EnableHTML:       *enableHTML,
 		BaseURL:          *baseURL,
+		Title:            *libraryTitle,
 		PageSize:         *pageSize,
 		NoPagination:     *noPagination,
 	}
@@ -165,10 +165,75 @@ func main() {
 		httpHandler = service.GzipMiddleware(httpHandler)
 	}
 
-	if err := http.ListenAndServe(*host+":"+*port, httpHandler); err != nil {
+	listener, err := net.Listen("tcp", *host+":"+*port)
+	if err != nil {
+		slog.Error("server listen failed", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// Restore default signal handling once shutdown begins so a second signal
+	// terminates immediately instead of waiting for the shutdown timeout.
+	stopAfterShutdown := context.AfterFunc(ctx, stop)
+	defer stopAfterShutdown()
+
+	if err := serve(ctx, listener, httpHandler); err != nil {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 120 * time.Second
+)
+
+// shutdownTimeout is a variable so tests can shorten it. It stays below
+// Docker's default 10s stop grace period so containers can exit cleanly.
+var shutdownTimeout = 8 * time.Second
+
+// newHTTPServer returns the server used by main. WriteTimeout is intentionally
+// left unset so slow clients can still download large books; requests are
+// GET/HEAD only, so ReadHeaderTimeout covers slow-header attacks without a
+// body ReadTimeout, and the default 1 MB MaxHeaderBytes is sufficient.
+func newHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
+// serve runs the HTTP server until the context is cancelled, then shuts down
+// gracefully so in-flight requests can finish.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	srv := newHTTPServer(handler)
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(listener) }()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down server")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		slog.Warn("graceful shutdown timed out; closing active connections", "error", shutdownErr)
+		_ = srv.Close()
+	}
+	err := <-errCh
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 type dirSpec struct {

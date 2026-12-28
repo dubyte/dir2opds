@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Environment variable configuration** — every flag can also be set with `DIR2OPDS_<FLAG>` (upper-case flag name, hyphens as underscores). Command-line flags take precedence, empty variables are ignored, and repeatable `-dir` accepts a `PATH`-style list (`:` on Unix, `;` on Windows).
+- **More flexible folder covers** — folder covers now match `cover` or `folder` case-insensitively with `.jpg`, `.jpeg`, `.png`, or `.webp` extensions (e.g. `Cover.PNG`, `Folder.WebP`). When several candidates exist, `cover` beats `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp`.
+- **Custom library title (`-title`) and folder feed titles** — `-title` sets the root feed title, OpenSearch `ShortName`/`Description` (with `ShortName` capped at OpenSearch's 16-character limit), and the HTML header/title. Subfolder feeds now use the folder name instead of `Catalog in /path`.
+- **HTTP server timeouts and graceful shutdown** — the server now sets `ReadHeaderTimeout` (10s) and `IdleTimeout` (120s) while leaving `WriteTimeout` unset for large downloads, and handles SIGINT/SIGTERM by letting in-flight requests finish for up to 8s before closing active connections. This also lets `docker stop` and systemd stop the scratch container cleanly instead of reporting failures.
+
 ### Changed
 
 - **Natural, case-insensitive name sorting** — the default `-sort=name` now compares runs of digits numerically and ignores case, so `Vol 2` sorts before `Vol 10` and `apple` sorts next to `Banana`. Leading zeros and original case only break remaining ties.

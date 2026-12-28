@@ -73,6 +73,48 @@ func TestFileShouldBeIgnored(t *testing.T) {
 	assert.False(t, fileShouldBeIgnored("my.calnotes.epub", true, false))
 }
 
+func TestFolderCoverNames(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"cover.jpg", true},
+		{"cover.jpeg", true},
+		{"folder.png", true},
+		{"Folder.WebP", true},
+		{"COVER.PNG", true},
+		{".jpg", false},
+		{".cover.jpg", false},
+		{"cover.jpg.bak", false},
+		{"COVER.GIF", false},
+		{"cover.epub", false},
+		{"notcover.jpg", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isFolderCoverName(tt.name))
+		})
+	}
+
+	requireRank := func(name string, want int) {
+		t.Helper()
+		rank, ok := folderCoverRank(name)
+		require.True(t, ok, name)
+		assert.Equal(t, want, rank, name)
+	}
+	requireRank("cover.jpg", 0)
+	requireRank("folder.jpg", 4)
+	requireRank("cover.webp", 3)
+	requireRank("COVER.PNG", 2)
+}
+
+func TestGetRelForImageExtensions(t *testing.T) {
+	for _, name := range []string{"a.jpg", "A.PNG", "b.jpeg", "c.gif", "d.webp", "D.WebP"} {
+		assert.Equal(t, "http://opds-spec.org/image/thumbnail", getRel(name, pathTypeFile), name)
+	}
+	assert.Equal(t, "http://opds-spec.org/acquisition/open-access", getRel("book.epub", pathTypeFile))
+}
+
 func TestSortEntries(t *testing.T) {
 	now := time.Now()
 	entries := []CatalogEntry{

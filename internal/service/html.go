@@ -17,7 +17,7 @@ const htmlTemplate = `
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.Catalog.Title}} - dir2opds</title>
+    <title>{{if eq .Catalog.Title .LibraryTitle}}{{.LibraryTitle}}{{else}}{{.Catalog.Title}} - {{.LibraryTitle}}{{end}}</title>
     <style>
         :root {
             --primary-color: #2c3e50;
@@ -167,7 +167,7 @@ const htmlTemplate = `
 <body>
     <header>
         <div class="container">
-            <h1>dir2opds</h1>
+            <h1>{{.LibraryTitle}}</h1>
         </div>
     </header>
 
@@ -253,6 +253,7 @@ type HTMLData struct {
 	Entries      []HTMLEntry
 	Breadcrumbs  []Breadcrumb
 	EnableSearch bool
+	LibraryTitle string
 	Query        string
 	CurrentPage  int
 	TotalPages   int
@@ -269,6 +270,7 @@ func (s OPDS) renderHTML(w http.ResponseWriter, req *http.Request, catalog *Cata
 	data := HTMLData{
 		Catalog:      catalog,
 		EnableSearch: s.EnableSearch,
+		LibraryTitle: s.libraryTitle(),
 		Query:        req.URL.Query().Get("q"),
 		CurrentPage:  catalog.Page,
 		TotalPages:   (catalog.Total + catalog.PageSize - 1) / catalog.PageSize,
