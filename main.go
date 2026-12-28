@@ -52,7 +52,7 @@ var (
 	enableCache      = flag.Bool("enable-cache", false, "Enable ETag and Last-Modified headers for conditional requests.")
 	gzip             = flag.Bool("gzip", false, "Enable gzip compression for responses.")
 	sortBy           = flag.String("sort", "name", "Sort entries by: name, date, size.")
-	showCovers       = flag.Bool("show-covers", true, "Show cover.jpg or folder.jpg as catalog cover.")
+	showCovers       = flag.Bool("show-covers", true, "Show cover/folder images (.jpg, .jpeg, .png, .webp) as catalog cover.")
 	mimeMapStr       = flag.String("mime-map", "", "Custom mime types (e.g., '.mobi:application/x-mobipocket-ebook,.azw3:application/vnd.amazon.ebook')")
 	searchEnable     = flag.Bool("search", false, "Enable basic filename search.")
 	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, cover) from EPUB and PDF files.")
