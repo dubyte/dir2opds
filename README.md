@@ -6,154 +6,202 @@
 
 **dir2opds is a self-hosted OPDS ebook server that turns any folder into a digital library.** No database, no Calibre—just point it at your book collection and browse or download via any OPDS-compatible ebook reader or web browser.
 
----
+[OPDS](http://opds-spec.org) (Open Publication Distribution System) is the standard used by ebook readers and apps to browse and download digital publications. dir2opds is aimed at home-server users, ebook collectors, and anyone who wants a simple self-hosted library without Calibre or a database.
 
-## Table of contents
+## Contents
 
-- [What is OPDS?](#what-is-opds)
-- [Who is it for?](#who-is-it-for)
+**Getting started**
+
 - [Features](#features)
 - [Quick start](#quick-start)
-- [Organizing your folders](#organizing-your-folders)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Caching](#caching)
+- [Organizing your library](#organizing-your-library)
+- [Connect your ebook reader](#connect-your-ebook-reader)
+- [Common tasks](#common-tasks)
+- [Troubleshooting and known limitations](#troubleshooting-and-known-limitations)
+
+**Reference**
+
+- [Command-line options](#command-line-options)
+- [Environment variables](#environment-variables)
+- [Multiple directories (named mounts)](#serving-multiple-directories-named-mounts)
+- [Caching and HTTP headers](#caching-and-http-headers)
 - [Pagination](#pagination)
-- [Known limitations](#known-limitations)
-- [Compatible clients](#compatible-clients)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
-- [License](#license)
+- [Restoring pre-v1.10.0 behavior](#restoring-pre-v1100-behavior)
+- [More documentation](#more-documentation)
 - [Acknowledgments](#acknowledgments)
-
----
-
-## What is OPDS?
-
-[OPDS](http://opds-spec.org) (Open Publication Distribution System) is a standard for cataloging and distributing digital publications. OPDS clients (ebook readers, apps) can discover, browse, and download books from an OPDS server. dir2opds is a lightweight, self-hosted OPDS server that turns a plain directory tree into a personal digital library—no database or complex setup required.
-
-## Who is it for?
-
-dir2opds is ideal for anyone who wants a **self-hosted digital library** without the complexity of Calibre or other database-driven solutions. It is perfect for:
-
-- **Home server enthusiasts** — Run a personal ebook server on a Raspberry Pi, NAS, or home server
-- **Ebook collectors** — Browse and download EPUB, PDF, MOBI, and more from any OPDS-compatible reader
-- **Privacy-focused users** — Keep your book collection local instead of relying on cloud services
-- **Developers and sysadmins** — Deploy a lightweight, containerized ebook server in seconds
 
 ## Features
 
-- **Self-hosted OPDS ebook server** — Run your own digital library at home or on a VPS
-- **OPDS 1.2 compliant** — Works with standard ebook readers and OPDS clients
-- **No database** — Reads directly from your filesystem; no Calibre or extra setup
-- **Flexible layout** — Organize by folders; metadata from EPUB/PDF
-- **Search** — Optional filename search (OpenSearch)
-- **Covers** — `cover` / `folder` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers, or extract covers from EPUB files
-- **Web-friendly** — Optional HTML interface for browsing your collection via a web browser
-- **Pagination** — Configurable page size for large catalogs
-- **Caching** — ETag/Last-Modified for conditional requests, gzip compression
-- **Health endpoint** — `/health` endpoint for monitoring and load balancers
-- **Structured Logging** — Uses `log/slog` for JSON (default) or text logging
-- **Multiple formats** — EPUB, PDF, MOBI, AZW3, and more via configurable MIME types
-- **Lightweight** — Single binary; ideal for self-hosted setups, headless servers, and containers
-- **Calibre alternative** — Simple, database-free approach to serving ebooks
-
----
+- **No database** — reads directly from your filesystem; no Calibre or extra setup
+- **Works with standard OPDS readers** — OPDS 1.2 catalog, plus an optional web browser view
+- **Folder-based layout** — organize by content; metadata from EPUB, FB2, and PDF
+- **Search** — optional filename search through OpenSearch
+- **Covers** — folder covers (`cover.*` / `folder.*`) or covers extracted from EPUB files
+- **Multiple formats** — EPUB, PDF, MOBI, AZW3, FB2, CBZ/CBR, and more via configurable MIME types
+- **Pagination and caching** — configurable page sizes, ETag/Last-Modified, and gzip compression
+- **Operations-friendly** — `/health` endpoint, structured logs, and environment variable configuration
+- **Lightweight** — single binary; ideal for self-hosted setups, headless servers, containers, and Raspberry Pi
 
 ## Quick start
 
-Using Docker (replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired):
+### With Docker
+
+Replace `v1.14.0` with the [latest release](https://github.com/dubyte/dir2opds/releases) if desired, and replace `./library` with the folder that holds your books:
 
 ```bash
-docker run -d -p 8080:8080 -v ./library:/books --name dir2opds ghcr.io/dubyte/dir2opds:v1.14.0
+docker run -d -p 8080:8080 -v ./library:/books --name dir2opds \
+  ghcr.io/dubyte/dir2opds:v1.14.0 -enable-html
 ```
 
-Then open `http://localhost:8080` in an OPDS client or browser.
+The container serves `/books` by default, so `-v ./library:/books` maps your host folder into it.
 
-**Using Go:**
+### Without Docker
+
+Download a pre-built binary for your platform from the [releases page](https://github.com/dubyte/dir2opds/releases). [INSTALLATION.md](INSTALLATION.md) covers binaries, Podman, systemd, Raspberry Pi, and building from source. Or install with Go:
 
 ```bash
 go install github.com/dubyte/dir2opds@latest
-dir2opds -dir /path/to/library -port 8080
+dir2opds -dir /path/to/library -port 8080 -enable-html
 ```
 
-For folder layout tips and examples, see [Organizing your folders](#organizing-your-folders).
+### Check it works
 
----
+Open `http://localhost:8080/` in a browser. You should see your top-level folders listed. To browse from a phone or e-reader, see [Connect your ebook reader](#connect-your-ebook-reader).
 
-## Organizing your folders
+## Organizing your library
 
-A quick guide to how dir2opds turns your folder structure into menus and book lists for your reader.
-
-**Keep subfolders and book files in separate folders.** A folder should contain **either only subfolders** (a category or menu) **or only book files** (a shelf or book list), not both.
-
-OPDS distinguishes navigation folders (folders that contain other folders) from book lists (folders that contain book files). If a folder contains both, dir2opds treats it as a book list. The subfolder may still appear as a link, but some OPDS readers will show the folder as a book list instead of letting you browse into it.
+**Folders become menus, files become book lists.** A folder that holds other folders shows up in your reader as a menu you can tap into. A folder that holds book files shows up as a shelf of books. Keep each folder to one or the other.
 
 **Good layout:**
 
 ```text
 library/
 ├── novels/
-│   ├── Author A/
-│   │   └── first-novel.epub
-│   └── Author B/
+│   └── Author A/
+│       ├── first-novel.epub
 │       └── second-novel.epub
-└── guides/
-    └── user-guide.pdf
+├── comics/
+│   └── Series Name/
+│       └── volume-01.cbz
+├── cookbooks/
+│   └── pasta.pdf
+└── kids/
+    └── picture-book.epub
 ```
 
-**Avoid mixing books and subfolders in the same folder:**
+**Fixing a mixed folder:**
 
 ```text
-library/
-├── loose-novel.epub   <-- book file mixed with a subfolder
-└── guides/
-    └── user-guide.pdf
+Before                          After
+library/                        library/
+├── loose-novel.epub            ├── novels/
+└── guides/                     │   └── loose-novel.epub
+    └── user-guide.pdf          └── guides/
+                                      └── user-guide.pdf
 ```
 
-If you already have mixed folders, move the loose files into a subfolder such as `unsorted/` or `novels/`. For collections that live in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
+If you already have a mixed folder, move the loose files into a subfolder such as `novels/` or `unsorted/`. For collections in different places on disk, use multiple `-dir` mounts (see [Serving multiple directories](#serving-multiple-directories-named-mounts)).
 
-Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible too: spaces, punctuation, uppercase letters, and content-based names like `novels`, `manuals`, or `comics` are supported—you do not need to group folders by file format.
+Nesting can be as deep as you like (`Author/Series/Book.epub`). Folder names are flexible: spaces, punctuation, uppercase letters, and content-based names like `novels`, `manuals`, or `comics` are supported—you do not need to group folders by file format.
+
+<details>
+<summary>Why does this matter?</summary>
+
+OPDS uses different feed types for navigation folders and book lists. dir2opds treats a folder as a book list as soon as it contains any non-hidden file, even if that file is a cover image or a Calibre sidecar file; only files starting with `.` are ignored. That is why mixing subfolders and loose files can make some readers treat the folder as a book list instead of a menu.
+
+</details>
+
+## Connect your ebook reader
+
+Point your OPDS reader at your server's URL:
+
+- **Same computer:** `http://localhost:8080/`
+- **Phone, tablet, or e-reader on your network:** `http://<computer-ip>:8080/` (for example, `http://192.168.1.20:8080/`). On a phone, `localhost` means the phone itself, so use the computer's local IP address.
+
+Tested clients:
+
+| Client | Platform | Notes |
+|--------|----------|--------|
+| [Moon+ Reader](https://play.google.com/store/apps/details?id=com.flyersoft.moonreader) | Android | Tested |
+| [OPDS Reader](https://play.google.com/store/apps/details?id=ru.grimsel.opdsreader.play) | Android | Tested by the app developer |
+| [Cantook](https://apps.apple.com/us/app/cantook-by-aldiko/id1476410111) | iPhone | Tested |
+| [KYBook 3](https://apps.apple.com/us/app/kybook-3-ebook-reader/id1348198785) | iOS | Enable **Settings → Apps → KyBook 3 → Local Network**. Older app may not show the prompt; enable manually. |
+
+Having trouble connecting? See [My reader cannot connect from another device](#my-reader-cannot-connect-from-another-device).
+
+## Common tasks
+
+**How do I serve more than one folder?**
+
+Repeat `-dir`:
+
+```bash
+dir2opds -dir /srv/novels -dir /srv/comics
+```
+
+Use `name=path` to choose the URL name:
+
+```bash
+dir2opds -dir novels=/srv/novels -dir comics=/srv/comics
+```
+
+See [Multiple directories (named mounts)](#serving-multiple-directories-named-mounts) for the full rules.
+
+**How do I give my library a name?**
+
+`dir2opds -dir /srv/library -title "My Library"`. This sets the root feed title, OpenSearch name, and HTML header.
+
+**How do I add covers?**
+
+Place `cover.jpg` or `folder.jpg` in a folder. `.jpeg`, `.png`, and `.webp` also work, and names are case-insensitive. If several covers exist, `cover` wins over `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp`. Covers are also extracted from EPUB files automatically.
+
+**How do I enable search?**
+
+Add `-search`. Search currently matches filenames.
+
+**How do I browse in a web browser?**
+
+Add `-enable-html`. The same URL serves HTML to browsers and OPDS XML to ebook readers.
+
+**How do I change how books are sorted?**
+
+Use `-sort name` (default, natural and case-insensitive), `-sort date`, or `-sort size`.
+
+**How do I run dir2opds on a public URL or behind a reverse proxy?**
+
+Set `-url https://opds.example.com` so links in feeds use the public URL.
+
+**How do I start dir2opds automatically at boot?**
+
+See [INSTALLATION.md](INSTALLATION.md) for a systemd unit example, or use Docker with `--restart unless-stopped`.
+
+**Why do newly added or synced books not appear?**
+
+See [New or synced books do not appear](#new-or-synced-books-do-not-appear).
+
+## Troubleshooting and known limitations
+
+### My reader shows a folder as a book list
+
+A folder containing both book files and subfolders is treated as a book list. The subfolder remains available as a link, but some OPDS readers may not display it as a browsable folder. Keep books and subfolders in separate folders; see [Organizing your library](#organizing-your-library).
+
+### New or synced books do not appear
+
+Change detection relies on directory and file modification times. Tools that preserve timestamps when copying (e.g. `rsync -a`, `cp -p`) may set a directory's mtime to an older value than the server start time, so `Last-Modified` does not advance and clients may receive a stale `304 Not Modified` until the server restarts. Use `-no-cache`, restart the server after syncing, or run `touch` on the affected directory.
+
+### My reader cannot connect from another device
+
+- Make sure you used the computer's local IP address, not `localhost`.
+- Check that the server and reader are on the same network and that port `8080` (or your `-port`) is allowed through the firewall.
+- On iOS, grant the reader app Local Network access (see the KYBook 3 note in [Connect your ebook reader](#connect-your-ebook-reader)).
 
 ---
 
-## Installation
+## Reference
 
-### Go install
+Everything below is for advanced configuration; you do not need it to get started.
 
-```bash
-go install github.com/dubyte/dir2opds@latest
-```
-
-For other installation methods (Docker, Podman, pre-built binaries, etc.), see [INSTALLATION.md](INSTALLATION.md).
-
----
-
-## Usage
-
-Default: serve `./books` on `http://0.0.0.0:8080`.
-
-```bash
-dir2opds -dir /path/to/library -port 8080
-```
-
-### Common tasks
-
-- **Serve more than one folder:** repeat `-dir`:
-
-  ```bash
-  dir2opds -dir /srv/novels -dir /srv/comics
-  ```
-
-  Use `name=path` to choose the URL name: `dir2opds -dir novels=/srv/novels -dir comics=/srv/comics`.
-  See [Serving multiple directories (named mounts)](#serving-multiple-directories-named-mounts).
-- **Name your library:** `dir2opds -dir /srv/library -title "My Library"`.
-- **Add folder covers:** place `cover.jpg` or `folder.jpg` in a folder. `.jpeg`, `.png`, and `.webp` also work, and names are case-insensitive.
-- **Enable search:** add `-search`.
-- **Browse in a web browser:** add `-enable-html`.
-- **Change how books are sorted:** `-sort name` (default, natural and case-insensitive), `-sort date`, or `-sort size`.
-
-### Options
+### Command-line options
 
 | Flag | Description |
 |------|-------------|
@@ -243,31 +291,15 @@ Rules and behavior:
   multiple mounts, so scripts that append an extra `-dir` should pass a single
   `-dir` or use explicit mount names.
 
-### Legacy Behavior (Pre-v1.10.0)
-
-If you need the old behavior where all files are shown and no metadata is extracted:
-
-```bash
-dir2opds -dir /path/to/library -hide-calibre-files=false -hide-dot-files=false -extract-metadata=false -show-covers=false
-```
-
-For public servers, also set the base URL:
-
-```bash
-dir2opds -dir /path/to/library -url https://opds.example.com
-```
-
----
-
-## Caching
+### Caching and HTTP headers
 
 dir2opds provides two caching-related options with different use cases:
 
-### Default (no flags)
+#### Default (no flags)
 
 Catalog feeds, HTML views, and extracted covers include a `Last-Modified` header derived from the directory's newest entry modification time, floored at the server start time (so caches invalidate automatically when books are added, removed, or renamed, as well as when the server restarts with new flags). Search feeds omit `Last-Modified` and `ETag` so dynamic search results are never served stale.
 
-### `-no-cache` — Disable Caching
+#### `-no-cache` — Disable Caching
 
 Forces clients to always fetch fresh data from the server and suppresses `Last-Modified`, `ETag`, and `304 Not Modified` responses. Useful for:
 - Troubleshooting client caching behavior
@@ -283,7 +315,7 @@ Cache-Control: no-cache, no-store, must-revalidate
 Expires: 0
 ```
 
-### `-enable-cache` — Enable ETag and Early Conditional Requests
+#### `-enable-cache` — Enable ETag and Early Conditional Requests
 
 Adds weak `ETag` headers and evaluates conditional requests (`If-None-Match` and `If-Modified-Since`) before marshaling feed XML or rendering HTML. The directory is still scanned to compute its modification time, and metadata is still extracted for the entries on the requested page before the conditional check. Useful for:
 - Large libraries where skipping XML/HTML serialization on `304 Not Modified` saves CPU and bandwidth
@@ -310,23 +342,21 @@ If the catalog hasn't changed, the server responds with `304 Not Modified` (no b
 
 When `-enable-html` is set, feed and search responses include `Vary: Accept`, since the same URL serves HTML to browsers and OPDS XML to readers.
 
-### Combining Flags
+#### Combining Flags
 
 If both `-no-cache` and `-enable-cache` are passed, `-no-cache` takes precedence: no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
 
----
-
-## Pagination
+### Pagination
 
 For large libraries, dir2opds paginates catalog feeds to improve performance and reduce bandwidth.
 
-### How It Works
+#### How It Works
 
 - Feeds are split into pages with a configurable number of entries per page
 - Each page includes navigation links (`first`, `previous`, `next`, `last`)
 - Clients can request specific pages via the `?page=N` query parameter
 
-### Configuration
+#### Configuration
 
 ```bash
 # Default: 50 entries per page
@@ -342,7 +372,7 @@ dir2opds -dir /path/to/library -page-size 200
 dir2opds -dir /path/to/library -no-pagination
 ```
 
-### Disabling Pagination
+#### Disabling Pagination
 
 For small libraries or when using clients that work better with complete feeds, you can disable pagination entirely:
 
@@ -356,7 +386,7 @@ When `-no-pagination` is set:
 - The `?page=N` query parameter is ignored
 - Recommended for libraries with fewer than a few hundred books
 
-### OPDS Feed Links
+#### OPDS Feed Links
 
 When pagination is active, feeds include navigation links:
 
@@ -370,7 +400,7 @@ When pagination is active, feeds include navigation links:
 </feed>
 ```
 
-### Client Usage
+#### Client Usage
 
 Clients can navigate pages directly:
 
@@ -380,53 +410,23 @@ GET /?page=2             # Page 2
 GET /novels?page=1       # Page 1 of /novels
 ```
 
----
+### Restoring pre-v1.10.0 behavior
 
-## Known limitations
+If you need the old behavior where all files are shown and no metadata is extracted:
 
-### Mixed folders
+```bash
+dir2opds -dir /path/to/library -hide-calibre-files=false -hide-dot-files=false -extract-metadata=false -show-covers=false
+```
 
-A folder containing both book files and subfolders is treated as a book list. The subfolder remains available as a link, but some OPDS readers may not display it as a browsable folder. Keep books and subfolders in separate folders; see [Organizing your folders](#organizing-your-folders).
-
-### Preserved timestamps
-
-Change detection relies on directory and file modification times. Tools that preserve timestamps when copying (e.g. `rsync -a`, `cp -p`) may set a directory's mtime to an older value than the server start time, so `Last-Modified` does not advance and clients may receive a stale `304 Not Modified` until the server restarts. Use `-no-cache`, restart the server after syncing, or run `touch` on the affected directory.
-
----
-
-## Compatible clients
-
-These OPDS clients have been tested with dir2opds:
-
-| Client | Platform | Notes |
-|--------|----------|--------|
-| [Moon+ Reader](https://play.google.com/store/apps/details?id=com.flyersoft.moonreader) | Android | Tested |
-| [OPDS Reader](https://play.google.com/store/apps/details?id=ru.grimsel.opdsreader.play) | Android | Tested by the app developer |
-| [Cantook](https://apps.apple.com/us/app/cantook-by-aldiko/id1476410111) | iPhone | Tested |
-| [KYBook 3](https://apps.apple.com/us/app/kybook-3-ebook-reader/id1348198785) | iOS | Enable **Settings → Apps → KyBook 3 → Local Network**. Older app may not show the prompt; enable manually. |
-
----
-
-## Documentation
+## More documentation
 
 - [Installation](INSTALLATION.md)
 - [Changelog](CHANGELOG.md)
 - [OPDS specification](http://opds-spec.org)
 - [Contributing](CONTRIBUTING.md)
 
----
+dir2opds is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE) for the full text.
 
-## Contributing
-
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for license agreements, development setup, and pull request process.
-
----
-
-## License
-
-This project is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE) for the full text.
-
----
 
 ## Acknowledgments
 
@@ -437,4 +437,4 @@ This project is licensed under the **GNU General Public License v3.0**. See [LIC
 - **@masked-owl** — Reporting the HTTP path traversal security issue.
 - **@mufeedali** — Update to push image to ghcr.io.
 - **@rockavoldy** — For the docker command example.
-- **@thenktor** - init files and Makefile improvements.
+- **@thenktor** — init files and Makefile improvements.
