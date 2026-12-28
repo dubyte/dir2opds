@@ -45,7 +45,7 @@ dir2opds is ideal for anyone who wants a **self-hosted digital library** without
 - **No database** — Reads directly from your filesystem; no Calibre or extra setup
 - **Flexible layout** — Organize by folders; metadata from EPUB/PDF
 - **Search** — Optional filename search (OpenSearch)
-- **Covers** — `cover.jpg` / `folder.jpg` as catalog covers, or extract covers from EPUB files
+- **Covers** — `cover` / `folder` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers, or extract covers from EPUB files
 - **Web-friendly** — Optional HTML interface for browsing your collection via a web browser
 - **Pagination** — Configurable page size for large catalogs
 - **Caching** — ETag/Last-Modified for conditional requests, gzip compression
@@ -118,7 +118,7 @@ dir2opds -dir /path/to/books -port 8080
 | `-page-size` | Number of entries per page (default: `50`, max: `200`) |
 | `-port` | Listen port (default: `8080`) |
 | `-search` | Enable basic filename search |
-| `-show-covers` | Use `cover.jpg` or `folder.jpg` as catalog covers (default: `true`) |
+| `-show-covers` | Use `cover.*` or `folder.*` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers (default: `true`) |
 | `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
 

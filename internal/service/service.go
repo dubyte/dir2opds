@@ -293,7 +293,7 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 	}
 
 	for _, entry := range dirEntries {
-		if s.ShowCovers && (entry.Name() == "cover.jpg" || entry.Name() == "folder.jpg") {
+		if s.ShowCovers && isFolderCoverName(entry.Name()) {
 			catalog.Cover = filepath.Join(urlPath, entry.Name())
 			continue
 		}
@@ -1408,6 +1408,24 @@ func (s OPDS) makeFeed(catalog *Catalog, req *http.Request) opds.Feed {
 func buildPageURL(basePath string, query url.Values, page int) string {
 	query.Set("page", strconv.Itoa(page))
 	return basePath + "?" + query.Encode()
+}
+
+var folderCoverExtensions = map[string]bool{
+	".jpg":  true,
+	".jpeg": true,
+	".png":  true,
+	".webp": true,
+}
+
+// isFolderCoverName reports whether name is a folder cover image such as
+// cover.jpg, Cover.PNG, folder.webp, or FOLDER.JPEG.
+func isFolderCoverName(name string) bool {
+	ext := filepath.Ext(name)
+	if !folderCoverExtensions[strings.ToLower(ext)] {
+		return false
+	}
+	base := strings.ToLower(strings.TrimSuffix(name, ext))
+	return base == "cover" || base == "folder"
 }
 
 func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) bool {

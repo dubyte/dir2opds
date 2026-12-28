@@ -218,6 +218,64 @@ func TestScan(t *testing.T) {
 	})
 }
 
+func TestFlexibleFolderCovers(t *testing.T) {
+	tests := []struct {
+		name  string
+		cover string
+	}{
+		{"lowercase jpg", "cover.jpg"},
+		{"lowercase jpeg", "folder.jpeg"},
+		{"uppercase png", "COVER.PNG"},
+		{"mixed-case webp", "Folder.WebP"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(root, tt.cover), []byte("image"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "book.epub"), []byte("x"), 0o644))
+
+			s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, ShowCovers: true, NoCache: true}
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			require.NoError(t, s.Handler(w, req))
+			require.Equal(t, http.StatusOK, w.Result().StatusCode)
+
+			body := w.Body.String()
+			assert.NotContains(t, body, "<title>"+tt.cover+"</title>", "cover image should not be listed as an entry")
+			assert.Contains(t, body, `href="/`+tt.cover+`"`)
+			assert.Contains(t, body, `rel="http://opds-spec.org/image"`)
+		})
+	}
+
+	t.Run("books whose names resemble covers are still listed", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"cover.epub", "folder.png.epub", "folder.png"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: false, HideDotFiles: true, ShowCovers: true}
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		names := make([]string, 0, len(catalog.Entries))
+		for _, entry := range catalog.Entries {
+			names = append(names, entry.Name)
+		}
+		assert.ElementsMatch(t, []string{"cover.epub", "folder.png.epub"}, names)
+		assert.Equal(t, "/folder.png", catalog.Cover)
+	})
+
+	t.Run("covers are listed normally when show-covers is disabled", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "Cover.PNG"), []byte("x"), 0o644))
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, ShowCovers: false}
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		assert.Empty(t, catalog.Cover)
+		require.Len(t, catalog.Entries, 1)
+		assert.Equal(t, "Cover.PNG", catalog.Entries[0].Name)
+	})
+}
+
 func TestBaseURL(t *testing.T) {
 	s := service.OPDS{
 		TrustedRoot: "testdata",
