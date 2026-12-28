@@ -17,7 +17,7 @@ const htmlTemplate = `
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.Catalog.Title}} - {{.LibraryTitle}}</title>
+    <title>{{if eq .Catalog.Title .LibraryTitle}}{{.LibraryTitle}}{{else}}{{.Catalog.Title}} - {{.LibraryTitle}}{{end}}</title>
     <style>
         :root {
             --primary-color: #2c3e50;

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Custom library title (`-title`) and folder feed titles** — `-title` sets the root feed title, OpenSearch `ShortName`/`Description` (with `ShortName` capped at OpenSearch's 16-character limit), and the HTML header/title. Subfolder feeds now use the folder name instead of `Catalog in /path`.
+
 ## [1.13.0] - 2026-12-27
 
 ### Added
