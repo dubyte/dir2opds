@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-28
+
 ### Changed
 
 - **Friendlier first-run defaults** — the HTML browser view, filename search, weak ETag/early-304 caching, and info-level logging are now enabled by default. The default root title is now `dir2opds` for OPDS feeds, HTML, and OpenSearch.
