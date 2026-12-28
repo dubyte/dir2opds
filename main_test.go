@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dubyte/dir2opds/internal/service"
 	"github.com/stretchr/testify/assert"
@@ -189,6 +193,78 @@ func TestMountRootsOverlap(t *testing.T) {
 	assert.True(t, mountRootsOverlap(nested, books))
 	assert.False(t, mountRootsOverlap(books, other))
 	assert.False(t, mountRootsOverlap(filepath.Join(base, "book"), books))
+}
+
+func TestNewHTTPServer(t *testing.T) {
+	handler := http.NewServeMux()
+	srv := newHTTPServer(handler)
+
+	assert.Equal(t, handler, srv.Handler)
+	assert.Equal(t, readHeaderTimeout, srv.ReadHeaderTimeout)
+	assert.Positive(t, srv.ReadHeaderTimeout)
+	assert.Positive(t, srv.IdleTimeout)
+	assert.Zero(t, srv.WriteTimeout, "large downloads must not be cut off by a write timeout")
+}
+
+func TestServeGracefulShutdown(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		_, _ = w.Write([]byte("done"))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, handler) }()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	type response struct {
+		body string
+		err  error
+	}
+	respCh := make(chan response, 1)
+	go func() {
+		resp, err := client.Get("http://" + listener.Addr().String())
+		if err != nil {
+			respCh <- response{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		respCh <- response{body: string(body), err: err}
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request did not reach handler")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		t.Fatalf("serve returned before in-flight request finished: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(release)
+
+	resp := <-respCh
+	require.NoError(t, resp.err)
+	assert.Equal(t, "done", resp.body)
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not return after in-flight request finished")
+	}
 }
 
 func Test_absoluteCanonicalPath(t *testing.T) {
