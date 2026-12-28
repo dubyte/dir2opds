@@ -45,7 +45,7 @@ dir2opds is ideal for anyone who wants a **self-hosted digital library** without
 - **No database** — Reads directly from your filesystem; no Calibre or extra setup
 - **Flexible layout** — Organize by folders; metadata from EPUB/PDF
 - **Search** — Optional filename search (OpenSearch)
-- **Covers** — `cover.jpg` / `folder.jpg` as catalog covers, or extract covers from EPUB files
+- **Covers** — `cover` / `folder` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers, or extract covers from EPUB files
 - **Web-friendly** — Optional HTML interface for browsing your collection via a web browser
 - **Pagination** — Configurable page size for large catalogs
 - **Caching** — ETag/Last-Modified for conditional requests, gzip compression
@@ -118,10 +118,34 @@ dir2opds -dir /path/to/books -port 8080
 | `-page-size` | Number of entries per page (default: `50`, max: `200`) |
 | `-port` | Listen port (default: `8080`) |
 | `-search` | Enable basic filename search |
-| `-show-covers` | Use `cover.jpg` or `folder.jpg` as catalog covers (default: `true`) |
+| `-show-covers` | Use `cover.*` or `folder.*` images (`.jpg`, `.jpeg`, `.png`, `.webp`, case-insensitive) as catalog covers; `cover` beats `folder`, then `.jpg` > `.jpeg` > `.png` > `.webp` (default: `true`) |
 | `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
 | `-title` | Library name shown in the root feed, OpenSearch, and HTML header (default: `dir2opds` for HTML/OpenSearch, `Catalog in /` for the root feed) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
+
+### Environment variables
+
+Every flag can also be set with an environment variable named `DIR2OPDS_`
+followed by the flag name in upper case with hyphens replaced by underscores
+(for example `-page-size` becomes `DIR2OPDS_PAGE_SIZE`). Command-line flags take
+precedence over environment variables, and empty environment variables are
+ignored.
+
+```bash
+DIR2OPDS_PORT=8081 DIR2OPDS_SORT=date DIR2OPDS_PAGE_SIZE=100 \
+  dir2opds -dir /books
+```
+
+`DIR2OPDS_DIR` accepts a list separated by `:` on Unix and `;` on Windows (the
+same separator as `PATH`), so named mounts also work from the environment:
+
+```bash
+DIR2OPDS_DIR=books=/srv/books:comics=/srv/comics dir2opds
+```
+
+On Unix, a directory path containing `:` cannot be passed through `DIR2OPDS_DIR`;
+use `-dir` on the command line for that path instead. In systemd unit files, set
+these variables with `Environment=` or `EnvironmentFile=`; with Docker, use `-e`.
 
 ### Serving multiple directories (named mounts)
 

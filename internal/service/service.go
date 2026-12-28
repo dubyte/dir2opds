@@ -293,10 +293,16 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 		ModTime: dirInfo.ModTime(),
 	}
 
+	bestCoverRank := -1
 	for _, entry := range dirEntries {
-		if s.ShowCovers && (entry.Name() == "cover.jpg" || entry.Name() == "folder.jpg") {
-			catalog.Cover = filepath.Join(urlPath, entry.Name())
-			continue
+		if s.ShowCovers && !entry.IsDir() {
+			if rank, ok := folderCoverRank(entry.Name()); ok {
+				if bestCoverRank == -1 || rank < bestCoverRank {
+					catalog.Cover = filepath.Join(urlPath, entry.Name())
+					bestCoverRank = rank
+				}
+				continue
+			}
 		}
 
 		if fileShouldBeIgnored(entry.Name(), s.HideCalibreFiles, s.HideDotFiles) {
@@ -1460,6 +1466,39 @@ func buildPageURL(basePath string, query url.Values, page int) string {
 	return basePath + "?" + query.Encode()
 }
 
+var folderCoverBaseRank = map[string]int{
+	"cover":  0,
+	"folder": 1,
+}
+
+var folderCoverExtensionRank = map[string]int{
+	".jpg":  0,
+	".jpeg": 1,
+	".png":  2,
+	".webp": 3,
+}
+
+// folderCoverRank reports whether name is a folder cover image such as
+// cover.jpg, Cover.PNG, folder.webp, or FOLDER.JPEG, and returns a rank where
+// lower values win: cover beats folder, then .jpg, .jpeg, .png, .webp.
+func folderCoverRank(name string) (int, bool) {
+	ext := filepath.Ext(name)
+	extRank, ok := folderCoverExtensionRank[strings.ToLower(ext)]
+	if !ok {
+		return 0, false
+	}
+	baseRank, ok := folderCoverBaseRank[strings.ToLower(strings.TrimSuffix(name, ext))]
+	if !ok {
+		return 0, false
+	}
+	return baseRank*len(folderCoverExtensionRank) + extRank, true
+}
+
+func isFolderCoverName(name string) bool {
+	_, ok := folderCoverRank(name)
+	return ok
+}
+
 func fileShouldBeIgnored(filename string, hideCalibreFiles, hideDotFiles bool) bool {
 	// not ignore those directories
 	if filename == currentDirectory || filename == parentDirectory {
@@ -1488,8 +1527,8 @@ func getRel(name string, pathType int) string {
 		return "subsection"
 	}
 
-	ext := filepath.Ext(name)
-	if ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
 		return "http://opds-spec.org/image/thumbnail"
 	}
 
