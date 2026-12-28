@@ -141,6 +141,12 @@ func TestSortEntries(t *testing.T) {
 func writeEpubWithOPF(t *testing.T, opf string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "book.epub")
+	writeEpubWithOPFAt(t, path, opf)
+	return path
+}
+
+func writeEpubWithOPFAt(t *testing.T, path string, opf string) {
+	t.Helper()
 	out, err := os.Create(path)
 	require.NoError(t, err)
 	zw := zip.NewWriter(out)
@@ -150,7 +156,6 @@ func writeEpubWithOPF(t *testing.T, opf string) string {
 	require.NoError(t, err)
 	require.NoError(t, zw.Close())
 	require.NoError(t, out.Close())
-	return path
 }
 
 func TestNaturalSort(t *testing.T) {
@@ -552,6 +557,83 @@ func TestPagination(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 100, catalog.Page)
 		assert.Empty(t, catalog.Entries)
+	})
+}
+
+func TestScanExtractsMetadataOnlyForRequestedPage(t *testing.T) {
+	root := t.TempDir()
+	for _, book := range []struct{ name, title string }{
+		{"01.epub", "First"},
+		{"02.epub", "Second"},
+		{"03.epub", "Third"},
+	} {
+		writeEpubWithOPFAt(t, filepath.Join(root, book.name), `<package><metadata><dc:title>`+book.title+`</dc:title></metadata></package>`)
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(root, "04.epub"), 0o755))
+
+	var extracted []string
+	origExtract := extractMetadataFunc
+	extractMetadataFunc = func(path string) (string, string, string, string, string, string, []string) {
+		extracted = append(extracted, filepath.Base(path))
+		return origExtract(path)
+	}
+	t.Cleanup(func() { extractMetadataFunc = origExtract })
+
+	s := OPDS{TrustedRoot: root, ExtractMetadata: true, PageSize: 2}
+
+	t.Run("first page extracts only its entries", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 2)
+		assert.Equal(t, []string{"01.epub", "02.epub"}, extracted)
+		assert.Equal(t, "First", catalog.Entries[0].Title)
+		assert.Equal(t, "Second", catalog.Entries[1].Title)
+	})
+
+	t.Run("second page extracts only its file entry", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 2)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 2)
+		assert.Equal(t, []string{"03.epub"}, extracted, "directories must not be passed to metadata extraction")
+		assert.Equal(t, "Third", catalog.Entries[0].Title)
+	})
+
+	t.Run("page beyond total extracts nothing", func(t *testing.T) {
+		extracted = nil
+		catalog, err := s.Scan(root, "/", 100)
+		require.NoError(t, err)
+		assert.Empty(t, catalog.Entries)
+		assert.Empty(t, extracted)
+	})
+
+	t.Run("unpaginated feed extracts every file", func(t *testing.T) {
+		extracted = nil
+		s := s
+		s.NoPagination = true
+		catalog, err := s.Scan(root, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 4)
+		assert.Equal(t, []string{"01.epub", "02.epub", "03.epub"}, extracted)
+	})
+
+	t.Run("metadata is extracted from the sorted page", func(t *testing.T) {
+		extracted = nil
+		dateRoot := t.TempDir()
+		writeEpubWithOPFAt(t, filepath.Join(dateRoot, "old.epub"), `<package><metadata><dc:title>Old</dc:title></metadata></package>`)
+		writeEpubWithOPFAt(t, filepath.Join(dateRoot, "new.epub"), `<package><metadata><dc:title>New</dc:title></metadata></package>`)
+		oldTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		newTime := oldTime.Add(24 * time.Hour)
+		require.NoError(t, os.Chtimes(filepath.Join(dateRoot, "old.epub"), oldTime, oldTime))
+		require.NoError(t, os.Chtimes(filepath.Join(dateRoot, "new.epub"), newTime, newTime))
+
+		ss := OPDS{TrustedRoot: dateRoot, ExtractMetadata: true, PageSize: 1, SortBy: "date"}
+		catalog, err := ss.Scan(dateRoot, "/", 1)
+		require.NoError(t, err)
+		require.Len(t, catalog.Entries, 1)
+		assert.Equal(t, []string{"new.epub"}, extracted)
+		assert.Equal(t, "New", catalog.Entries[0].Title)
 	})
 }
 

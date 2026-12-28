@@ -230,7 +230,7 @@ Expires: 0
 
 ### `-enable-cache` — Enable ETag and Early Conditional Requests
 
-Adds weak `ETag` headers and evaluates conditional requests (`If-None-Match` and `If-Modified-Since`) before marshaling feed XML or rendering HTML. The directory is still scanned (including metadata extraction with `-extract-metadata`) to compute its modification time. Useful for:
+Adds weak `ETag` headers and evaluates conditional requests (`If-None-Match` and `If-Modified-Since`) before marshaling feed XML or rendering HTML. The directory is still scanned to compute its modification time, and metadata is still extracted for the entries on the requested page before the conditional check. Useful for:
 - Large libraries where skipping XML/HTML serialization on `304 Not Modified` saves CPU and bandwidth
 - Sub-second edits or query-specific caching (`?sort=`, `?page=`, `?complete=true`, HTML vs XML)
 - Mobile clients on metered connections
