@@ -52,7 +52,7 @@
 	<exec_method
 		type='method'
 		name='start'
-		exec='%{config/exec} -host %{config/host} -port %{config/port} -dir %{config/dir} -calibre=%{config/calibre} -hide-dot-files=%{config/hidedotfiles} -no-cache=%{config/nocache} -debug=%{config/debug}'
+		exec='%{config/exec} -host %{config/host} -port %{config/port} -dir %{config/dir} -hide-calibre-files=%{config/hidecalibrefiles} -hide-dot-files=%{config/hidedotfiles} -debug=%{config/debug}'
 		timeout_seconds='60'>
 		<method_context security_flags='aslr'>
 			<!-- user must have an existing home dir, otherwise service start fails -->
@@ -78,9 +78,8 @@
 		<propval name='host' type='astring' value='0.0.0.0' />
 		<propval name='port' type='astring' value='8080' />
 		<propval name='dir' type='astring' value='/var/www/dir2opds' />
-		<propval name='calibre' type='astring' value='true' />
+		<propval name='hidecalibrefiles' type='astring' value='true' />
 		<propval name='hidedotfiles' type='astring' value='true' />
-		<propval name='nocache' type='astring' value='true' />
 		<propval name='debug' type='astring' value='false' />
 	</property_group>
 
@@ -88,7 +87,7 @@
 
 	<template>
 		<common_name>
-			<loctext xml:lang='C'>dir2opds OPDS 1.1 compliant server</loctext>
+			<loctext xml:lang='C'>dir2opds OPDS 1.2 compliant server</loctext>
 		</common_name>
 	</template>
 

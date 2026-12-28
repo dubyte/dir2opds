@@ -36,7 +36,7 @@ func TestStartValues(t *testing.T) {
 	res := startValues()
 
 	// assert
-	assert.Equal(t, "listening in: wow.com:42", res)
+	assert.Equal(t, "listening on: wow.com:42", res)
 
 }
 
@@ -371,4 +371,62 @@ func Test_absoluteCanonicalPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDefaultFlagValues(t *testing.T) {
+	assert.True(t, *enableHTML, "HTML browser view should be enabled by default")
+	assert.True(t, *enableCache, "ETag/early 304 caching should be enabled by default")
+	assert.True(t, *searchEnable, "filename search should be enabled by default")
+	assert.True(t, *extractMeta, "metadata extraction should be enabled by default")
+	assert.True(t, *showCovers, "folder covers should be enabled by default")
+	assert.True(t, *hideCalibreFiles, "Calibre files should be hidden by default")
+	assert.True(t, *hideDotFiles, "dotfiles should be hidden by default")
+	assert.False(t, *noCache)
+	assert.False(t, *gzip, "gzip middleware is not safe to enable by default yet")
+	assert.Equal(t, "name", *sortBy)
+	assert.Equal(t, 50, *pageSize)
+	assert.False(t, *noPagination)
+	assert.Equal(t, "", *libraryTitle)
+	assert.Equal(t, "", *baseURL)
+	assert.Equal(t, "8080", *port)
+	assert.Equal(t, "0.0.0.0", *host)
+	assert.Equal(t, "json", *logFormat)
+}
+
+func TestLogLevel(t *testing.T) {
+	assert.Equal(t, slog.LevelInfo, logLevel(false))
+	assert.Equal(t, slog.LevelDebug, logLevel(true))
+}
+
+func TestParseMimeMap(t *testing.T) {
+	m := parseMimeMap(".MOBI: application/x-mobi, .AZW3:application/x-azw3, bad")
+	assert.Equal(t, map[string]string{
+		".mobi": "application/x-mobi",
+		".azw3": "application/x-azw3",
+	}, m)
+}
+
+func TestBuildMountsMissingDirectoryHasHint(t *testing.T) {
+	_, err := buildMounts([]string{filepath.Join(t.TempDir(), "missing")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+	assert.Contains(t, err.Error(), "-dir")
+}
+
+func TestErrorHandlerIgnoresContextCanceled(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	oldLogger := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+
+	h := errorHandler(func(http.ResponseWriter, *http.Request) error {
+		return context.Canceled
+	})
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil)
+	h(res, req)
+	assert.Equal(t, http.StatusOK, res.Code)
+	assert.NotContains(t, buf.String(), `"level":"ERROR"`)
+	assert.Contains(t, buf.String(), `"level":"DEBUG"`)
 }

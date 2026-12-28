@@ -16,4 +16,5 @@ RUN CGO_ENABLED=0 go build -o /app/dir2opds
 # would have to be copied in before any of those are added.
 FROM scratch
 COPY --from=builder /app/dir2opds /dir2opds
+EXPOSE 8080
 ENTRYPOINT ["/dir2opds"]

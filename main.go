@@ -51,18 +51,18 @@ var (
 	port             = flag.String("port", "8080", "The server will listen in this port.")
 	host             = flag.String("host", "0.0.0.0", "The server will listen in this host.")
 	dirSpecs         multiFlag
-	debug            = flag.Bool("debug", false, "If it is set it will log the requests.")
+	debug            = flag.Bool("debug", false, "Enable debug logging, including request logs.")
 	hideCalibreFiles = flag.Bool("hide-calibre-files", true, "Hide files stored by calibre.")
 	hideDotFiles     = flag.Bool("hide-dot-files", true, "Hide files that starts with dot.")
 	noCache          = flag.Bool("no-cache", false, "Adds response headers to avoid client caching (takes precedence over -enable-cache).")
-	enableCache      = flag.Bool("enable-cache", false, "Enable ETag and Last-Modified headers for conditional requests.")
+	enableCache      = flag.Bool("enable-cache", true, "Enable ETag and early conditional request handling.")
 	gzip             = flag.Bool("gzip", false, "Enable gzip compression for responses.")
 	sortBy           = flag.String("sort", "name", "Sort entries by: name, date, size.")
 	showCovers       = flag.Bool("show-covers", true, "Show cover/folder images (.jpg, .jpeg, .png, .webp) as catalog cover.")
 	mimeMapStr       = flag.String("mime-map", "", "Custom mime types (e.g., '.mobi:application/x-mobipocket-ebook,.azw3:application/vnd.amazon.ebook')")
-	searchEnable     = flag.Bool("search", false, "Enable basic filename search.")
-	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, cover) from EPUB and PDF files.")
-	enableHTML       = flag.Bool("enable-html", false, "Enable web-friendly HTML view for browsers.")
+	searchEnable     = flag.Bool("search", true, "Enable basic filename search.")
+	extractMeta      = flag.Bool("extract-metadata", true, "Extract metadata (title, author, description, subjects, series) from EPUB, FB2, and PDF files.")
+	enableHTML       = flag.Bool("enable-html", true, "Enable web-friendly HTML view for browsers.")
 	baseURL          = flag.String("url", "", "The base URL used for absolute links in the feed (e.g., https://opds.example.com).")
 	libraryTitle     = flag.String("title", "", "Library name shown in the root feed, OpenSearch, and HTML header.")
 	logFormat        = flag.String("log-format", "json", "Log format: json, text.")
@@ -74,7 +74,14 @@ var (
 )
 
 func init() {
-	flag.Var(&dirSpecs, "dir", "Directory with books. Repeat to serve multiple directories; use name=path for named mounts (default ./books).")
+	flag.Var(&dirSpecs, "dir", "Directory to serve. Repeat to serve multiple directories; use name=path for named mounts (default ./books).")
+}
+
+func logLevel(debug bool) slog.Level {
+	if debug {
+		return slog.LevelDebug
+	}
+	return slog.LevelInfo
 }
 
 func main() {
@@ -87,12 +94,7 @@ func main() {
 	}
 	allFlags := visitedFlagNames(flag.CommandLine)
 
-	var level slog.Level
-	if *debug {
-		level = slog.LevelDebug
-	} else {
-		level = slog.LevelError
-	}
+	level := logLevel(*debug)
 
 	var handler slog.Handler
 	opts := &slog.HandlerOptions{Level: level}
@@ -104,7 +106,10 @@ func main() {
 		handler = slog.NewJSONHandler(os.Stderr, opts)
 	}
 
-	logger := slog.New(handler).With("base_url", *baseURL)
+	logger := slog.New(handler)
+	if *baseURL != "" {
+		logger = logger.With("base_url", *baseURL)
+	}
 	slog.SetDefault(logger)
 
 	// Use the absolute canonical path of each dir parameter as a trusted root.
@@ -311,6 +316,9 @@ func buildMounts(specs []string) ([]service.Mount, error) {
 	for _, spec := range parsed {
 		root, err := absoluteCanonicalPath(spec.path)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("directory %q not found; create it or pass -dir /path/to/library: %w", spec.path, err)
+			}
 			return nil, err
 		}
 		label := spec.label
@@ -367,28 +375,37 @@ func parseMimeMap(s string) map[string]string {
 		return nil
 	}
 	m := make(map[string]string)
-	pairs := strings.Split(s, ",")
-	for _, pair := range pairs {
-		kv := strings.Split(pair, ":")
-		if len(kv) == 2 {
-			m[kv[0]] = kv[1]
+	for _, pair := range strings.Split(s, ",") {
+		kv := strings.SplitN(pair, ":", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		ext := strings.ToLower(strings.TrimSpace(kv[0]))
+		mimeType := strings.TrimSpace(kv[1])
+		if ext != "" && mimeType != "" {
+			m[ext] = mimeType
 		}
 	}
 	return m
 }
 
 func startValues() string {
-	result := fmt.Sprintf("listening in: %s:%s", *host, *port)
+	result := fmt.Sprintf("listening on: %s:%s", *host, *port)
 	return result
 }
 
 func errorHandler(f func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := f(w, r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			slog.Error("request error", "uri", r.RequestURI, "error", err)
+		if err == nil {
+			return
 		}
+		if errors.Is(err, context.Canceled) {
+			slog.Debug("request canceled", "uri", r.RequestURI, "error", err)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		slog.Error("request error", "uri", r.RequestURI, "error", err)
 	}
 }
 

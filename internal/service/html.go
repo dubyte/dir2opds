@@ -174,7 +174,7 @@ const htmlTemplate = `
     <div class="container">
         {{if .EnableSearch}}
         <div class="search-box">
-            <form action="/search" method="get">
+            <form action="{{.SearchURL}}" method="get">
                 <input type="text" name="q" placeholder="Search books..." value="{{.Query}}">
                 <button type="submit">Search</button>
             </form>
@@ -182,7 +182,7 @@ const htmlTemplate = `
         {{end}}
 
         <div class="breadcrumb">
-            <a href="/">Home</a>
+            <a href="{{.HomeURL}}">Home</a>
             {{range .Breadcrumbs}}
                 <span>/</span>
                 <a href="{{.Path}}">{{.Name}}</a>
@@ -254,6 +254,8 @@ type HTMLData struct {
 	Breadcrumbs  []Breadcrumb
 	EnableSearch bool
 	LibraryTitle string
+	HomeURL      string
+	SearchURL    string
 	Query        string
 	CurrentPage  int
 	TotalPages   int
@@ -271,6 +273,8 @@ func (s OPDS) renderHTML(w http.ResponseWriter, req *http.Request, catalog *Cata
 		Catalog:      catalog,
 		EnableSearch: s.EnableSearch,
 		LibraryTitle: s.libraryTitle(),
+		HomeURL:      s.joinURL("/"),
+		SearchURL:    s.joinURL("/search"),
 		Query:        req.URL.Query().Get("q"),
 		CurrentPage:  catalog.Page,
 		TotalPages:   (catalog.Total + catalog.PageSize - 1) / catalog.PageSize,
@@ -285,7 +289,7 @@ func (s OPDS) renderHTML(w http.ResponseWriter, req *http.Request, catalog *Cata
 			current += "/" + part
 			data.Breadcrumbs = append(data.Breadcrumbs, Breadcrumb{
 				Name: part,
-				Path: (&url.URL{Path: current}).EscapedPath(),
+				Path: s.joinURL((&url.URL{Path: current}).EscapedPath()),
 			})
 		}
 	}
@@ -299,11 +303,11 @@ func (s OPDS) renderHTML(w http.ResponseWriter, req *http.Request, catalog *Cata
 			entryPath = path.Join(req.URL.Path, entry.Name)
 		}
 
-		href := (&url.URL{Path: entryPath}).String()
+		href := s.joinURL((&url.URL{Path: entryPath}).String())
 
 		var coverURL string
 		if s.ExtractMetadata && entry.CoverPath != "" && entry.Type == pathTypeFile {
-			coverURL = "/cover?file=" + url.QueryEscape(entryPath)
+			coverURL = s.joinURL("/cover?file=" + url.QueryEscape(entryPath))
 		}
 
 		data.Entries = append(data.Entries, HTMLEntry{
@@ -317,10 +321,10 @@ func (s OPDS) renderHTML(w http.ResponseWriter, req *http.Request, catalog *Cata
 
 	// Pagination
 	if data.CurrentPage > 1 {
-		data.PrevPageURL = buildPageURL(req.URL.EscapedPath(), req.URL.Query(), data.CurrentPage-1)
+		data.PrevPageURL = s.joinURL(buildPageURL(req.URL.EscapedPath(), req.URL.Query(), data.CurrentPage-1))
 	}
 	if data.CurrentPage < data.TotalPages {
-		data.NextPageURL = buildPageURL(req.URL.EscapedPath(), req.URL.Query(), data.CurrentPage+1)
+		data.NextPageURL = s.joinURL(buildPageURL(req.URL.EscapedPath(), req.URL.Query(), data.CurrentPage+1))
 	}
 
 	var buf bytes.Buffer
