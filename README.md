@@ -131,7 +131,7 @@ precedence over environment variables, and empty environment variables are
 ignored.
 
 ```bash
-DIR2OPDS_PORT=8081 DIR2OPDS_TITLE="My Library" DIR2OPDS_PAGE_SIZE=100 \
+DIR2OPDS_PORT=8081 DIR2OPDS_SORT=date DIR2OPDS_PAGE_SIZE=100 \
   dir2opds -dir /books
 ```
 
@@ -141,6 +141,10 @@ same separator as `PATH`), so named mounts also work from the environment:
 ```bash
 DIR2OPDS_DIR=books=/srv/books:comics=/srv/comics dir2opds
 ```
+
+On Unix, a directory path containing `:` cannot be passed through `DIR2OPDS_DIR`;
+use `-dir` on the command line for that path instead. In systemd unit files, set
+these variables with `Environment=` or `EnvironmentFile=`; with Docker, use `-e`.
 
 ### Serving multiple directories (named mounts)
 
