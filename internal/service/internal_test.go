@@ -73,6 +73,48 @@ func TestFileShouldBeIgnored(t *testing.T) {
 	assert.False(t, fileShouldBeIgnored("my.calnotes.epub", true, false))
 }
 
+func TestFolderCoverNames(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"cover.jpg", true},
+		{"cover.jpeg", true},
+		{"folder.png", true},
+		{"Folder.WebP", true},
+		{"COVER.PNG", true},
+		{".jpg", false},
+		{".cover.jpg", false},
+		{"cover.jpg.bak", false},
+		{"COVER.GIF", false},
+		{"cover.epub", false},
+		{"notcover.jpg", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isFolderCoverName(tt.name))
+		})
+	}
+
+	requireRank := func(name string, want int) {
+		t.Helper()
+		rank, ok := folderCoverRank(name)
+		require.True(t, ok, name)
+		assert.Equal(t, want, rank, name)
+	}
+	requireRank("cover.jpg", 0)
+	requireRank("folder.jpg", 4)
+	requireRank("cover.webp", 3)
+	requireRank("COVER.PNG", 2)
+}
+
+func TestGetRelForImageExtensions(t *testing.T) {
+	for _, name := range []string{"a.jpg", "A.PNG", "b.jpeg", "c.gif", "d.webp", "D.WebP"} {
+		assert.Equal(t, "http://opds-spec.org/image/thumbnail", getRel(name, pathTypeFile), name)
+	}
+	assert.Equal(t, "http://opds-spec.org/acquisition/open-access", getRel("book.epub", pathTypeFile))
+}
+
 func TestSortEntries(t *testing.T) {
 	now := time.Now()
 	entries := []CatalogEntry{
@@ -114,6 +156,57 @@ func writeEpubWithOPFAt(t *testing.T, path string, opf string) {
 	require.NoError(t, err)
 	require.NoError(t, zw.Close())
 	require.NoError(t, out.Close())
+}
+
+func TestNaturalSort(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b string
+		want int
+	}{
+		{"numbers sort numerically", "Vol 2", "Vol 10", -1},
+		{"numbers sort numerically reverse", "Vol 10", "Vol 2", 1},
+		{"case insensitive order", "apple", "Banana", -1},
+		{"case insensitive order reverse", "Banana", "apple", 1},
+		{"uppercase tie breaks before lowercase", "Alpha", "alpha", -1},
+		{"leading zero breaks final tie", "file02", "file2", -1},
+		{"leading zero tie break is last", "file02b", "file2a", 1},
+		{"leading zero breaks tie after equal suffix", "file02a", "file2a", -1},
+		{"natural compares remaining chars", "file2a", "file2b", -1},
+		{"shorter prefix first", "chapter", "chapter 1", -1},
+		{"unicode lowercasing", "Äpfel", "ärger", -1},
+		{"digit vs punctuation", "file1", "file-1", 1},
+		{"digit vs dot", "a1", "a.", 1},
+		{"digits outside both sides fall back to chars", "a100", "b1", -1},
+		{"equal strings compare equal", "same", "same", 0},
+		{"empty strings compare equal", "", "", 0},
+		{"empty string sorts first", "", "a", -1},
+		{"very long digit runs do not overflow", "9007199254740993", "9007199254740992", 1},
+		{"invalid utf8 is handled", string([]byte{0xff}), "a", 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, compareNatural(tt.a, tt.b))
+			assert.Equal(t, tt.want < 0, naturalLess(tt.a, tt.b))
+		})
+	}
+}
+
+func TestSortEntriesByNameNatural(t *testing.T) {
+	entries := []CatalogEntry{
+		{Name: "Vol 10"},
+		{Name: "apple"},
+		{Name: "Vol 2"},
+		{Name: "Banana"},
+	}
+	s := OPDS{}
+	s.sortEntries(entries)
+	got := make([]string, len(entries))
+	for i, entry := range entries {
+		got[i] = entry.Name
+	}
+	assert.Equal(t, []string{"apple", "Banana", "Vol 2", "Vol 10"}, got)
 }
 
 func TestExtractMetadata(t *testing.T) {
