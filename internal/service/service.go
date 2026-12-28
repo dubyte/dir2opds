@@ -319,38 +319,53 @@ func (s OPDS) Scan(fPath string, urlPath string, page int) (*Catalog, error) {
 		if info.ModTime().After(catalog.ModTime) {
 			catalog.ModTime = info.ModTime()
 		}
-
-		if s.ExtractMetadata && !entry.IsDir() {
-			idx := len(catalog.Entries) - 1
-			title, author, coverPath, description, series, seriesIndex, subjects := extractMetadata(entryPath)
-			if title != "" {
-				catalog.Entries[idx].Title = title
-			}
-			if author != "" {
-				catalog.Entries[idx].Author = author
-			}
-			if coverPath != "" {
-				catalog.Entries[idx].CoverPath = coverPath
-			}
-			if description != "" {
-				catalog.Entries[idx].Description = description
-			}
-			if series != "" {
-				catalog.Entries[idx].Series = series
-			}
-			if seriesIndex != "" {
-				catalog.Entries[idx].SeriesIndex = seriesIndex
-			}
-			if len(subjects) > 0 {
-				catalog.Entries[idx].Subjects = subjects
-			}
-		}
 	}
 
 	s.sortEntries(catalog.Entries)
 	s.paginateCatalog(catalog, page)
 
+	// Metadata extraction can be expensive (unzipping EPUBs, parsing PDFs),
+	// so only read metadata for the entries on the requested page. Full feeds
+	// (no-pagination or ?complete=true) still extract metadata for every entry.
+	if s.ExtractMetadata {
+		for i := range catalog.Entries {
+			if catalog.Entries[i].Type != pathTypeFile {
+				continue
+			}
+			entryPath := filepath.Join(fPath, catalog.Entries[i].Name)
+			populateEntryMetadata(&catalog.Entries[i], entryPath)
+		}
+	}
+
 	return catalog, nil
+}
+
+// extractMetadataFunc is a seam for tests that count metadata extraction.
+var extractMetadataFunc = extractMetadata
+
+func populateEntryMetadata(entry *CatalogEntry, entryPath string) {
+	title, author, coverPath, description, series, seriesIndex, subjects := extractMetadataFunc(entryPath)
+	if title != "" {
+		entry.Title = title
+	}
+	if author != "" {
+		entry.Author = author
+	}
+	if coverPath != "" {
+		entry.CoverPath = coverPath
+	}
+	if description != "" {
+		entry.Description = description
+	}
+	if series != "" {
+		entry.Series = series
+	}
+	if seriesIndex != "" {
+		entry.SeriesIndex = seriesIndex
+	}
+	if len(subjects) > 0 {
+		entry.Subjects = subjects
+	}
 }
 
 func (s OPDS) paginateCatalog(catalog *Catalog, page int) {

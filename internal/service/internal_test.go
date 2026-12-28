@@ -99,6 +99,12 @@ func TestSortEntries(t *testing.T) {
 func writeEpubWithOPF(t *testing.T, opf string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "book.epub")
+	writeEpubWithOPFAt(t, path, opf)
+	return path
+}
+
+func writeEpubWithOPFAt(t *testing.T, path string, opf string) {
+	t.Helper()
 	out, err := os.Create(path)
 	require.NoError(t, err)
 	zw := zip.NewWriter(out)
@@ -108,7 +114,6 @@ func writeEpubWithOPF(t *testing.T, opf string) string {
 	require.NoError(t, err)
 	require.NoError(t, zw.Close())
 	require.NoError(t, out.Close())
-	return path
 }
 
 func TestExtractMetadata(t *testing.T) {
@@ -460,6 +465,45 @@ func TestPagination(t *testing.T) {
 		assert.Equal(t, 100, catalog.Page)
 		assert.Empty(t, catalog.Entries)
 	})
+}
+
+func TestScanExtractsMetadataOnlyForRequestedPage(t *testing.T) {
+	root := t.TempDir()
+	for i, name := range []string{"01.epub", "02.epub", "03.epub"} {
+		title := []string{"First", "Second", "Third"}[i]
+		writeEpubWithOPFAt(t, filepath.Join(root, name), `<package><metadata><dc:title>`+title+`</dc:title></metadata></package>`)
+	}
+
+	var extracted []string
+	origExtract := extractMetadataFunc
+	extractMetadataFunc = func(path string) (string, string, string, string, string, string, []string) {
+		extracted = append(extracted, filepath.Base(path))
+		return origExtract(path)
+	}
+	defer func() { extractMetadataFunc = origExtract }()
+
+	s := OPDS{TrustedRoot: root, ExtractMetadata: true, PageSize: 2}
+
+	catalog, err := s.Scan(root, "/", 1)
+	require.NoError(t, err)
+	require.Len(t, catalog.Entries, 2)
+	assert.Equal(t, []string{"01.epub", "02.epub"}, extracted, "only page 1 entries should be parsed")
+	assert.Equal(t, "First", catalog.Entries[0].Title)
+	assert.Equal(t, "Second", catalog.Entries[1].Title)
+
+	extracted = nil
+	catalog, err = s.Scan(root, "/", 2)
+	require.NoError(t, err)
+	require.Len(t, catalog.Entries, 1)
+	assert.Equal(t, []string{"03.epub"}, extracted, "only page 2 entries should be parsed")
+	assert.Equal(t, "Third", catalog.Entries[0].Title)
+
+	extracted = nil
+	s.NoPagination = true
+	catalog, err = s.Scan(root, "/", 1)
+	require.NoError(t, err)
+	require.Len(t, catalog.Entries, 3)
+	assert.Equal(t, []string{"01.epub", "02.epub", "03.epub"}, extracted, "unpaginated feeds should parse every entry")
 }
 
 func TestBuildPageURL(t *testing.T) {
