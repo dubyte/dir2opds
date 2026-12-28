@@ -122,6 +122,30 @@ dir2opds -dir /path/to/books -port 8080
 | `-sort` | Sort entries: `name`, `date`, or `size` (default: `name`) |
 | `-url` | The base URL used for absolute links in the feed (e.g., `https://opds.example.com`) |
 
+### Environment variables
+
+Every flag can also be set with an environment variable named `DIR2OPDS_`
+followed by the flag name in upper case with hyphens replaced by underscores
+(for example `-page-size` becomes `DIR2OPDS_PAGE_SIZE`). Command-line flags take
+precedence over environment variables, and empty environment variables are
+ignored.
+
+```bash
+DIR2OPDS_PORT=8081 DIR2OPDS_SORT=date DIR2OPDS_PAGE_SIZE=100 \
+  dir2opds -dir /books
+```
+
+`DIR2OPDS_DIR` accepts a list separated by `:` on Unix and `;` on Windows (the
+same separator as `PATH`), so named mounts also work from the environment:
+
+```bash
+DIR2OPDS_DIR=books=/srv/books:comics=/srv/comics dir2opds
+```
+
+On Unix, a directory path containing `:` cannot be passed through `DIR2OPDS_DIR`;
+use `-dir` on the command line for that path instead. In systemd unit files, set
+these variables with `Environment=` or `EnvironmentFile=`; with Docker, use `-e`.
+
 ### Serving multiple directories (named mounts)
 
 `-dir` can be repeated to serve several directories from one server. A single,

@@ -73,6 +73,12 @@ func init() {
 func main() {
 
 	flag.Parse()
+	cliFlags := visitedFlagNames(flag.CommandLine)
+	if err := applyEnvFlags(flag.CommandLine, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(2)
+	}
+	allFlags := visitedFlagNames(flag.CommandLine)
 
 	var level slog.Level
 	if *debug {
@@ -113,23 +119,9 @@ func main() {
 
 	fmt.Println(startValues())
 
-	hideCalibre := *hideCalibreFiles
-	calibreExplicit := false
-	hideCalibreExplicit := false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "calibre":
-			calibreExplicit = true
-		case "hide-calibre-files":
-			hideCalibreExplicit = true
-		}
-	})
-
-	if hideCalibreExplicit {
-		hideCalibre = *hideCalibreFiles
-	} else if calibreExplicit {
-		fmt.Fprintf(os.Stderr, "Warning: -calibre will be deprecated in a future version, use -hide-calibre-files instead\n")
-		hideCalibre = *calibre
+	hideCalibre, calibreDeprecated := resolveHideCalibre(cliFlags, allFlags, *hideCalibreFiles, *calibre)
+	if calibreDeprecated {
+		fmt.Fprintf(os.Stderr, "Warning: -calibre (or DIR2OPDS_CALIBRE) will be deprecated in a future version, use -hide-calibre-files (or DIR2OPDS_HIDE_CALIBRE_FILES) instead\n")
 	}
 
 	s := service.OPDS{
