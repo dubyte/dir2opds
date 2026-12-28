@@ -412,3 +412,21 @@ func TestBuildMountsMissingDirectoryHasHint(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found")
 	assert.Contains(t, err.Error(), "-dir")
 }
+
+func TestErrorHandlerIgnoresContextCanceled(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	oldLogger := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+
+	h := errorHandler(func(http.ResponseWriter, *http.Request) error {
+		return context.Canceled
+	})
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil)
+	h(res, req)
+	assert.Equal(t, http.StatusOK, res.Code)
+	assert.NotContains(t, buf.String(), `"level":"ERROR"`)
+	assert.Contains(t, buf.String(), `"level":"DEBUG"`)
+}

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -448,25 +449,17 @@ func (s OPDS) resolveMount(urlPath string) (Mount, string, bool) {
 	return Mount{}, "", false
 }
 
-// rootTitle returns the configured library title, or dir2opds when none is set.
-func (s OPDS) rootTitle() string {
-	if title := strings.TrimSpace(s.Title); title != "" {
-		return title
-	}
-	return "dir2opds"
-}
-
 // feedTitle returns the library name for the root feed and the folder name
 // for subfolder feeds.
 func (s OPDS) feedTitle(urlPath string) string {
 	trimmed := strings.TrimSuffix(urlPath, "/")
 	if trimmed == "" {
-		return s.rootTitle()
+		return s.libraryTitle()
 	}
 	if name := path.Base(trimmed); name != "." && name != "/" {
 		return name
 	}
-	return s.rootTitle()
+	return s.libraryTitle()
 }
 
 // libraryTitle returns the configured library title, or the dir2opds default
@@ -481,7 +474,7 @@ func (s OPDS) libraryTitle() string {
 func (s OPDS) scanMountRoot(page int) (*Catalog, error) {
 	catalog := &Catalog{
 		ID:    "/",
-		Title: s.rootTitle(),
+		Title: s.libraryTitle(),
 		Type:  pathTypeDirOfDirs,
 	}
 
@@ -968,28 +961,31 @@ func naturalLess(a, b string) bool {
 }
 
 func isBrowser(r *http.Request) bool {
-	accept := r.Header.Get("Accept")
 	htmlQ := -1.0
 	atomQ := -1.0
-	for _, part := range strings.Split(accept, ",") {
-		mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(part))
-		if err != nil {
-			continue
-		}
-		q := 1.0
-		if rawQ, ok := params["q"]; ok {
-			if parsed, err := strconv.ParseFloat(rawQ, 64); err == nil {
+	for _, header := range r.Header.Values("Accept") {
+		for _, part := range strings.Split(header, ",") {
+			mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(part))
+			if err != nil {
+				continue
+			}
+			q := 1.0
+			if rawQ, ok := params["q"]; ok {
+				parsed, err := strconv.ParseFloat(rawQ, 64)
+				if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 || parsed > 1 {
+					continue
+				}
 				q = parsed
 			}
-		}
-		switch mediaType {
-		case "text/html", "application/xhtml+xml":
-			if q > htmlQ {
-				htmlQ = q
-			}
-		case "application/atom+xml":
-			if q > atomQ {
-				atomQ = q
+			switch mediaType {
+			case "text/html", "application/xhtml+xml":
+				if q > htmlQ {
+					htmlQ = q
+				}
+			case "application/atom+xml":
+				if q > atomQ {
+					atomQ = q
+				}
 			}
 		}
 	}
@@ -1127,12 +1123,8 @@ func (s OPDS) SearchHandler(w http.ResponseWriter, req *http.Request) error {
 		return nil
 	}
 
+	s = s.withRequestOptions(req)
 	page := parsePage(req.URL.Query().Get("page"))
-
-	sortBy := getSortFromQuery(req)
-	if sortBy != "" {
-		s.SortBy = sortBy
-	}
 
 	catalog := &Catalog{
 		ID:    "search:" + query,
@@ -1675,7 +1667,7 @@ func (s OPDS) getType(name string, pathType int) string {
 func (s OPDS) pathType(dirpath string) int {
 	fi, err := os.Stat(dirpath)
 	if err != nil {
-		slog.Error("getPathType os.Stat error", "error", err)
+		slog.Error("pathType os.Stat error", "error", err)
 		return pathTypeFile
 	}
 
@@ -1685,7 +1677,7 @@ func (s OPDS) pathType(dirpath string) int {
 
 	dirEntries, err := os.ReadDir(dirpath)
 	if err != nil {
-		slog.Error("getPathType: readDir error", "error", err)
+		slog.Error("pathType readDir error", "error", err)
 	}
 
 	for _, entry := range dirEntries {
@@ -1731,6 +1723,7 @@ func verifyPath(path, trustedRoot string) (string, error) {
 	}
 
 	if !inTrustedRoot(r, trustedRoot) {
+		slog.Warn("verifyPath path outside trusted root", "path", r, "trusted_root", trustedRoot)
 		return r, errors.New("unsafe or invalid path specified")
 	}
 

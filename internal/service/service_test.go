@@ -1624,7 +1624,10 @@ func TestFolderClassificationIgnoresFilteredFiles(t *testing.T) {
 
 func TestHTMLUsesBaseURL(t *testing.T) {
 	root := t.TempDir()
-	writeTestEpubWithCover(t, filepath.Join(root, "book.epub"))
+	sub := filepath.Join(root, "sub")
+	require.NoError(t, os.MkdirAll(sub, 0o755))
+	writeTestEpubWithCover(t, filepath.Join(sub, "a.epub"))
+	writeTestEpubWithCover(t, filepath.Join(sub, "b.epub"))
 
 	s := service.OPDS{
 		TrustedRoot:      root,
@@ -1634,6 +1637,7 @@ func TestHTMLUsesBaseURL(t *testing.T) {
 		EnableSearch:     true,
 		ExtractMetadata:  true,
 		BaseURL:          "https://example.com/opds",
+		PageSize:         1,
 		NoCache:          true,
 	}
 	w := httptest.NewRecorder()
@@ -1643,17 +1647,38 @@ func TestHTMLUsesBaseURL(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `action="https://example.com/opds/search"`)
 	assert.Contains(t, body, `<a href="https://example.com/opds/">Home</a>`)
-	assert.Contains(t, body, `href="https://example.com/opds/book.epub"`)
-	assert.Contains(t, body, `src="https://example.com/opds/cover?file=%2Fbook.epub"`)
+	assert.Contains(t, body, `href="https://example.com/opds/sub"`)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/sub", nil)
+	req.Header.Set("Accept", "text/html")
+	require.NoError(t, s.Handler(w, req))
+	body = w.Body.String()
+	assert.Contains(t, body, `<a href="https://example.com/opds/sub">sub</a>`)
+	assert.Contains(t, body, `href="https://example.com/opds/sub/a.epub"`)
+	assert.Contains(t, body, `src="https://example.com/opds/cover?file=%2Fsub%2Fa.epub"`)
+	assert.Contains(t, body, `href="https://example.com/opds/sub?page=2"`)
 }
 
 func TestSearchHandlerEmptyQueryRedirects(t *testing.T) {
-	s := service.OPDS{TrustedRoot: "testdata", EnableSearch: true}
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/search", nil)
-	require.NoError(t, s.SearchHandler(w, req))
-	assert.Equal(t, http.StatusFound, w.Result().StatusCode)
-	assert.Equal(t, "/", w.Result().Header.Get("Location"))
+	tests := []struct {
+		name    string
+		baseURL string
+		want    string
+	}{
+		{"relative", "", "/"},
+		{"base URL", "https://example.com/opds", "https://example.com/opds/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := service.OPDS{TrustedRoot: "testdata", EnableSearch: true, BaseURL: tt.baseURL}
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/search", nil)
+			require.NoError(t, s.SearchHandler(w, req))
+			assert.Equal(t, http.StatusFound, w.Result().StatusCode)
+			assert.Equal(t, tt.want, w.Result().Header.Get("Location"))
+		})
+	}
 }
 
 func TestSearchHandlerEdgeCases(t *testing.T) {
@@ -1679,6 +1704,19 @@ func TestSearchHandlerEdgeCases(t *testing.T) {
 		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, EnableSearch: true, PageSize: 1, NoPagination: true, NoCache: true}
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/search?q=book", nil)
+		require.NoError(t, s.SearchHandler(w, req))
+		feed := decodeFeed(t, w.Body.String())
+		assert.Len(t, feed.Entry, 3)
+	})
+
+	t.Run("complete=true returns all search results", func(t *testing.T) {
+		root := t.TempDir()
+		for _, name := range []string{"book-1.txt", "book-2.txt", "book-3.txt"} {
+			require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644))
+		}
+		s := service.OPDS{TrustedRoot: root, HideCalibreFiles: true, HideDotFiles: true, EnableSearch: true, PageSize: 1, NoCache: true}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/search?q=book&complete=true", nil)
 		require.NoError(t, s.SearchHandler(w, req))
 		feed := decodeFeed(t, w.Body.String())
 		assert.Len(t, feed.Entry, 3)

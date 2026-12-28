@@ -283,8 +283,8 @@ Rules and behavior:
   checks are performed against the selected mount's root.
 - `-search` searches every mount; results and cover links include the mount
   prefix (e.g. `/novels/first-novel.epub`).
-- The optional HTML view lists mounts on the home page and keeps navigation
-  links within the mount prefix.
+- The HTML view lists mounts on the home page and keeps navigation links
+  within the mount prefix.
 - If a path looks like `name=path` (for example a relative directory literally
   named `a=b`), refer to it as `./a=b` or assign an explicit mount name.
 - Previously, repeating `-dir` silently kept only the last value. It now creates
@@ -349,7 +349,7 @@ dir2opds -dir /path/to/library -enable-cache=false
 
 #### Combining Flags
 
-If both `-no-cache` and `-enable-cache=false` are passed, `-no-cache` takes precedence: no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
+If `-no-cache` is passed, it takes precedence over `-enable-cache` (whether enabled by default or passed explicitly): no `ETag` or `Last-Modified` headers are sent and `304 Not Modified` is never returned.
 
 ### Pagination
 
@@ -433,7 +433,6 @@ For OPDS-only output with no HTML view or search endpoints, add `-enable-html=fa
 - [Contributing](CONTRIBUTING.md)
 
 dir2opds is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE) for the full text.
-
 
 ## Acknowledgments
 

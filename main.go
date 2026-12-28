@@ -397,10 +397,15 @@ func startValues() string {
 func errorHandler(f func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := f(w, r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			slog.Error("request error", "uri", r.RequestURI, "error", err)
+		if err == nil {
+			return
 		}
+		if errors.Is(err, context.Canceled) {
+			slog.Debug("request canceled", "uri", r.RequestURI, "error", err)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		slog.Error("request error", "uri", r.RequestURI, "error", err)
 	}
 }
 

@@ -795,6 +795,11 @@ func TestIsBrowser(t *testing.T) {
 		{"html rejected", "text/html;q=0, */*", false},
 		{"explicit atom preference", "application/atom+xml, text/html;q=0.1", false},
 		{"html preferred over atom", "text/html;q=0.9, application/atom+xml;q=0.1", true},
+		{"explicit atom wins tie", "application/atom+xml, text/html", false},
+		{"parameterized OPDS atom", "application/atom+xml;profile=opds-catalog, text/html", false},
+		{"invalid q skipped", "text/html;q=bogus", false},
+		{"out of range q skipped", "text/html;q=2", false},
+		{"nan q skipped", "text/html;q=NaN", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -805,6 +810,13 @@ func TestIsBrowser(t *testing.T) {
 			assert.Equal(t, tt.want, isBrowser(req))
 		})
 	}
+
+	t.Run("multiple Accept headers", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Add("Accept", "application/json")
+		req.Header.Add("Accept", "text/html")
+		assert.True(t, isBrowser(req))
+	})
 }
 
 func TestPathTypeRespectsFilters(t *testing.T) {
