@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-28
+
+### Fixed
+
+- **Release packaging** — `.goreleaser.yml` now includes `env.go` and `env_test.go` in the Docker build context. Previous release runs failed during the Docker image build because `env.go` was missing, so no release archives or container images were published. This restores binary archives and multi-arch container images.
+
 ## [1.15.0] - 2026-12-28
 
 ### Changed
